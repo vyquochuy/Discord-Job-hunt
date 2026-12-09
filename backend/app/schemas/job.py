@@ -217,6 +217,7 @@ class JobResponse(BaseModel):
     status: JobStatusEnum
     source: Optional[str] = None
     source_url: Optional[str] = None
+    description_snippet: Optional[str] = None
     posted_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime

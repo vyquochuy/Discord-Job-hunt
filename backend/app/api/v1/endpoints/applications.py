@@ -1,7 +1,7 @@
 import logging
 import uuid
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -34,7 +34,7 @@ async def get_candidate_for_current_user(
 @router.post("/apply/{job_id}", response_model=ApplicationLogResponse)
 async def submit_job_application(
     job_id: uuid.UUID,
-    payload: ApplicationSubmitRequest = ApplicationSubmitRequest(),
+    payload: ApplicationSubmitRequest = Body(default_factory=ApplicationSubmitRequest),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_authenticated_user_or_internal),
 ):

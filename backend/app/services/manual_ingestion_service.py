@@ -44,6 +44,7 @@ class ManualJobIngestionService:
         self,
         db: AsyncSession,
         payload: ManualJobIngestRequest,
+        user_id: Optional[uuid.UUID] = None,
     ) -> ManualJobIngestResponse:
         mode = payload.mode.strip().lower()
         clean_text = ""
@@ -212,7 +213,7 @@ class ManualJobIngestionService:
             if payload.auto_match and existing_job:
                 try:
                     match_obj = await job_match_service.calculate_match_for_job(
-                        db, existing_job.id, force_refresh=True
+                        db, existing_job.id, user_id=user_id, force_refresh=True
                     )
                     match_data = self._format_match_summary(match_obj)
                 except Exception as e:
@@ -310,7 +311,7 @@ class ManualJobIngestionService:
         if payload.auto_match:
             try:
                 match_obj = await job_match_service.calculate_match_for_job(
-                    db, job.id, force_refresh=True
+                    db, job.id, user_id=user_id, force_refresh=True
                 )
                 match_data = self._format_match_summary(match_obj)
             except Exception as e:

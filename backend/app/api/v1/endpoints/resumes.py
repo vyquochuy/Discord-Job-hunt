@@ -4,7 +4,7 @@ import re
 from typing import Optional, List
 import unicodedata
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +68,7 @@ def sanitize_header_filename(text: str) -> str:
 async def tailor_resume(
     request: Request,
     job_id: uuid.UUID,
-    payload: TailorResumeRequest = TailorResumeRequest(),
+    payload: TailorResumeRequest = Body(default_factory=TailorResumeRequest),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_authenticated_user_or_internal),
 ):
@@ -109,16 +109,19 @@ async def tailor_resume(
 
 @router.get("", response_model=List[TailoredResumeResponse])
 async def list_tailored_resumes(
+    page: int = Query(1, ge=1, description="Số trang"),
+    page_size: int = Query(50, ge=1, le=100, description="Số bản ghi mỗi trang"),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_authenticated_user_or_internal),
 ):
     """
-    Liệt kê toàn bộ các bản Tailored Resume của Candidate hiện tại,
+    Liệt kê các bản Tailored Resume của Candidate hiện tại (có phân trang),
     sắp xếp từ mới nhất đến cũ nhất.
     """
     cand = await get_candidate_for_current_user(db, _user)
     resumes = await resume_service.get_tailored_resumes_for_candidate(db, cand.id)
-    return resumes
+    offset = (page - 1) * page_size
+    return resumes[offset : offset + page_size]
 
 
 @router.get("/{id}", response_model=TailoredResumeResponse)
@@ -162,7 +165,9 @@ async def get_tailored_resume_by_job(
 
 
 @router.get("/{id}/pdf")
+@limiter.limit("30/minute")
 async def download_resume_pdf(
+    request: Request,
     id: uuid.UUID,
     download: bool = Query(False, description="Nếu True sẽ trả về attachment để tải xuống, ngược lại inline để xem trước"),
     db: AsyncSession = Depends(get_db),

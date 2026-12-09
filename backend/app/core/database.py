@@ -22,8 +22,8 @@ engine = create_async_engine(
     db_url,
     echo=(settings.LOG_LEVEL.lower() == "debug"),
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=5,
+    max_overflow=5,
     connect_args=connect_args,
 )
 
