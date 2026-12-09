@@ -213,10 +213,41 @@ class SkillNormalizer:
         cleaned = re.sub(r"\s+", " ", cleaned)
         return cleaned
 
+    _GARBAGE_SKILL_PATTERNS = (
+        "...",
+        "kinh nghiệm",
+        "không yêu cầu",
+        "thỏa thuận",
+        "chuyên môn",
+        "toàn thời gian",
+        "bán thời gian",
+        "hồ sơ",
+        "ứng tuyển",
+        "đào tạo",
+        "năm kn",
+        "lương",
+    )
+
+    def _is_valid_custom_skill(self, raw_skill: str) -> bool:
+        """Lọc chuỗi rác từ badge DOM (vd: '2 Năm Kinh Nghiệm...+13') trước khi thêm vào taxonomy."""
+        text = raw_skill.strip()
+        if not text or len(text) < 2 or len(text) > 40:
+            return False
+        if len(text.split()) > 5:
+            return False
+        low = text.lower()
+        if any(pat in low for pat in self._GARBAGE_SKILL_PATTERNS):
+            return False
+        if re.search(r"\+\d+\b", text):
+            return False
+        if re.fullmatch(r"[\d\s.,/+-]+", text):
+            return False
+        return True
+
     def normalize_skill(self, raw_skill: str) -> Tuple[str, SkillCategoryEnum]:
         """
         Chuẩn hóa 1 skill thô về dạng canonical_name và category.
-        Nếu không có trong từ điển, định dạng Title Case và gán OTHER.
+        Nếu không có trong từ điển, lọc chuỗi rác trước khi định dạng Title Case và gán OTHER.
         """
         if not raw_skill or not raw_skill.strip():
             return "", SkillCategoryEnum.OTHER
@@ -229,8 +260,11 @@ class SkillNormalizer:
             category = self._canonical_to_category.get(canonical, SkillCategoryEnum.OTHER)
             return canonical, category
 
-        # 2. Xử lý fallback cho skill chưa có trong từ điển
-        # Giữ nguyên nếu có dấu đặc biệt (C#, C++), hoặc format chuẩn
+        # 2. Chặn chuỗi rác không phải kỹ năng trước khi tạo bản ghi OTHER
+        if not self._is_valid_custom_skill(raw_skill):
+            return "", SkillCategoryEnum.OTHER
+
+        # 3. Xử lý fallback cho skill hợp lệ chưa có trong từ điển
         words = raw_skill.strip().split()
         if len(words) == 1 and raw_skill.isupper() and len(raw_skill) <= 4:
             canonical = raw_skill.strip()  # ví dụ "NLP", "LLM", "SDK"
