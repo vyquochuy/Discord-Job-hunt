@@ -70,7 +70,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   onTailorResume,
   onApplyJob,
 }) => {
-  const { currentUser, openAuthModal } = useAuth();
+  const { currentUser, isAuthenticated, openAuthModal } = useAuth();
   const { showToast } = useToast();
 
   const [loading, setLoading] = useState(false);
@@ -87,7 +87,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
     try {
       const [jobData, matchData] = await Promise.all([
         jobsApi.getJobDetail(jobId),
-        matchesApi.getMatchDetail(jobId).catch(() => null),
+        isAuthenticated ? matchesApi.getMatchDetail(jobId).catch(() => null) : Promise.resolve(null),
       ]);
       setJob(jobData);
       setMatch(matchData);
@@ -97,7 +97,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [jobId]);
+  }, [jobId, isAuthenticated]);
 
   useEffect(() => {
     if (open && jobId) {
@@ -282,8 +282,8 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                         Tổng hợp bằng chứng đối soát
                       </div>
                       <div className="text-xs text-text-secondary leading-relaxed overflow-y-auto max-h-[190px] flex-1 pr-1">
-                        {match.explanation_text ? (
-                          <p className="whitespace-pre-wrap">{match.explanation_text}</p>
+                        {(match.explanation || match.explanation_text) ? (
+                          <p className="whitespace-pre-wrap">{match.explanation || match.explanation_text}</p>
                         ) : (
                           <p className="text-text-muted italic">Chưa có phân tích bằng chứng chi tiết.</p>
                         )}
@@ -430,7 +430,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
               }}
               icon={<FileText className="w-3.5 h-3.5" />}
             >
-              <span>tạo thiết kế hồ sơ</span>
+              <span>Tạo thiết kế hồ sơ</span>
             </Button>
             <Button
               variant="outline"

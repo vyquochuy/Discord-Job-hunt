@@ -94,11 +94,16 @@ export const JobCard = React.memo(function JobCard({ job, matchScore, onOpenDeta
         </div>
 
         {/* Snippet */}
-        <p className="text-xs text-text-secondary line-clamp-2 leading-relaxed mb-4">
-          {job.description || job.description_raw
-            ? (job.description || job.description_raw || '').replace(/<[^>]*>?/gm, '').trim()
-            : 'Chưa có thông tin mô tả chi tiết công việc.'}
-        </p>
+        {(() => {
+          const rawSnippet = job.description_snippet || job.description || job.description_raw || '';
+          const cleanSnippet = rawSnippet.replace(/<[^>]*>?/gm, '').trim();
+          if (!cleanSnippet) return null;
+          return (
+            <p className="text-xs text-text-secondary line-clamp-2 leading-relaxed mb-4">
+              {cleanSnippet}
+            </p>
+          );
+        })()}
       </div>
 
       {/* Footer */}

@@ -44,10 +44,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const me = await authApi.getMe();
       setCurrentUser(me);
-    } catch (err) {
-      console.warn('Invalid session, logging out:', err);
-      await client.logout();
-      setCurrentUser(null);
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        console.warn('Invalid session, logging out:', err);
+        await client.logout();
+        setCurrentUser(null);
+      } else {
+        console.warn('Transient error refreshing user session (keeping tokens):', err);
+      }
     } finally {
       setLoading(false);
     }

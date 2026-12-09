@@ -127,6 +127,11 @@ export const SystemPage: React.FC = () => {
   };
 
   const handlePreset = (url: string) => {
+    if (!isSuperuser) {
+      showToast('Tác vụ này yêu cầu quyền Quản trị viên (Superuser)!', 'warning');
+      openAuthModal('login', 'system');
+      return;
+    }
     setApiBaseInput(url);
     client.setBaseUrl(url);
     setResolutionSource(client.getResolutionSource());

@@ -18,6 +18,7 @@ const STATUS_OPTIONS: ApplicationStatus[] = [
   'INTERVIEW',
   'OFFER',
   'REJECTED',
+  'FAILED',
 ];
 
 export const ApplicationsPage: React.FC = () => {
@@ -75,6 +76,8 @@ export const ApplicationsPage: React.FC = () => {
         return <Badge variant="purple">Offer (OFFER)</Badge>;
       case 'REJECTED':
         return <Badge variant="danger">Từ chối (REJECTED)</Badge>;
+      case 'FAILED':
+        return <Badge variant="danger">Thất bại (FAILED)</Badge>;
       case 'READY':
         return <Badge variant="primary">Sẵn sàng (READY)</Badge>;
       case 'DRAFT':

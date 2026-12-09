@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
-  const { isAuthenticated, openAuthModal, refreshCurrentUser } = useAuth();
+  const { isAuthenticated, isSuperuser, openAuthModal, refreshCurrentUser } = useAuth();
   const { showToast } = useToast();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -28,6 +28,7 @@ export const ProfilePage: React.FC = () => {
   const [syncing, setSyncing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [profileData, setProfileData] = useState<CandidateProfile | null>(null);
 
   // Form fields
   const [fullName, setFullName] = useState('');
@@ -47,6 +48,7 @@ export const ProfilePage: React.FC = () => {
     setLoading(true);
     try {
       const data = await profileApi.getProfile();
+      setProfileData(data);
       setFullName(data.full_name || '');
       setHeadline(data.headline || '');
       setEmail(data.email || '');
@@ -121,16 +123,9 @@ export const ProfilePage: React.FC = () => {
     setUploading(true);
     try {
       showToast(`Đang trích xuất nội dung từ ${file.name}...`, 'info');
-      const res = await profileApi.uploadResumeFile(file);
+      await profileApi.uploadResumeFile(file);
+      await fetchProfile();
       showToast('Đã trích xuất và nạp hồ sơ thành công!', 'success');
-      if (res.full_name) setFullName(res.full_name);
-      if (res.headline) setHeadline(res.headline);
-      if (res.email) setEmail(res.email);
-      if (res.phone) setPhone(res.phone);
-      if (res.location) setLocation(res.location);
-      if (res.summary) setSummary(res.summary);
-      if (res.target_roles) setTargetRoles(res.target_roles.join(', '));
-      if (res.target_locations) setTargetLocations(res.target_locations.join(', '));
     } catch (err: unknown) {
       const error = err as Error;
       showToast(`Tải file thất bại: ${error.message}`, 'error');
@@ -176,15 +171,17 @@ export const ProfilePage: React.FC = () => {
         description="Dữ liệu lưu trữ tập trung và là nguồn tham chiếu duy nhất để hệ thống tạo CV tạo thiết kế chuẩn xác."
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSyncContext}
-              loading={syncing}
-              icon={<RefreshCw className="w-3.5 h-3.5" />}
-            >
-              <span>Đồng bộ từ Context</span>
-            </Button>
+            {isSuperuser && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSyncContext}
+                loading={syncing}
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
+              >
+                <span>Đồng bộ từ Context</span>
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
@@ -356,6 +353,73 @@ export const ProfilePage: React.FC = () => {
               </CardFooter>
             </Card>
           </form>
+
+          {/* Section 3: Synced Skills, Projects & Experiences (Single Source of Truth preview) */}
+          {profileData && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Kỹ năng đã trích xuất ({profileData.skills?.length || 0})</CardTitle>
+                  <CardDescription>
+                    Danh sách kỹ năng lưu trong PostgreSQL dùng cho thuật toán so khớp 7 chỉ số.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {profileData.skills && profileData.skills.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {profileData.skills.map((sk, idx) => (
+                        <span
+                          key={`${sk.name}-${idx}`}
+                          className="text-xs px-2.5 py-1 rounded-md bg-surface-2 border border-border text-text-primary font-medium"
+                        >
+                          {sk.name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-text-muted">Chưa có kỹ năng nào. Hãy tải lên CV để hệ thống trích xuất.</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Dự án & Kinh nghiệm ({(profileData.projects?.length || 0) + (profileData.experiences?.length || 0)})</CardTitle>
+                  <CardDescription>
+                    Bằng chứng thực tế dùng làm nguồn chống ảo giác khi tạo thiết kế CV.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {profileData.projects && profileData.projects.length > 0 ? (
+                    profileData.projects.map((proj, idx) => (
+                      <div key={`proj-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-1">
+                        <div className="text-sm font-semibold text-text-primary">{proj.name}</div>
+                        {proj.role && <div className="text-xs text-primary font-medium">{proj.role}</div>}
+                        {proj.description && (
+                          <p className="text-xs text-text-secondary line-clamp-2">{proj.description}</p>
+                        )}
+                      </div>
+                    ))
+                  ) : null}
+                  {profileData.experiences && profileData.experiences.length > 0 ? (
+                    profileData.experiences.map((exp, idx) => (
+                      <div key={`exp-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-1">
+                        <div className="text-sm font-semibold text-text-primary">
+                          {exp.role} — {exp.company}
+                        </div>
+                        {exp.description && (
+                          <p className="text-xs text-text-secondary line-clamp-2">{exp.description}</p>
+                        )}
+                      </div>
+                    ))
+                  ) : null}
+                  {!(profileData.projects?.length || profileData.experiences?.length) && (
+                    <p className="text-xs text-text-muted">Chưa có dữ liệu dự án hoặc kinh nghiệm làm việc.</p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       )}
     </div>

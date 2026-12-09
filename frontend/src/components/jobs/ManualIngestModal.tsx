@@ -68,16 +68,22 @@ export const ManualIngestModal: React.FC<ManualIngestModalProps> = ({
 
     try {
       const payload: jobsApi.ManualIngestPayload = {
+        mode: tab,
         auto_match: autoMatch,
       };
       if (tab === 'text') {
         payload.raw_text = rawText.trim();
       } else {
-        payload.source_url = url.trim();
+        payload.url = url.trim();
       }
 
       const res = await jobsApi.ingestManualJob(payload);
-      const skillsCount = res.job.description ? 5 : 0;
+      if (res.status === 'failed' || !res.job) {
+        showToast(res.message || 'Không thể trích xuất thông tin từ JD cung cấp.', 'error');
+        return;
+      }
+
+      const skillsCount = Array.isArray(res.job.skills) ? res.job.skills.length : 0;
       setResult({
         title: res.job.title,
         company: res.job.company_name,
@@ -85,7 +91,7 @@ export const ManualIngestModal: React.FC<ManualIngestModalProps> = ({
         jobId: res.job.id,
       });
 
-      showToast(`Đã nạp và chuẩn hóa thành công: ${res.job.title}!`, 'success');
+      showToast(res.message || `Đã nạp và chuẩn hóa thành công: ${res.job.title}!`, 'success');
       if (onIngestCompleted) {
         onIngestCompleted();
       }

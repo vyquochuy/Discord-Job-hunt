@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -24,15 +24,52 @@ const filterFields = [
   ['location', 'Địa điểm', 'locations'], ['region', 'Vùng (derived)', 'regions'],
   ['source', 'Nguồn', 'sources'], ['work_mode', 'Hình thức làm việc', 'work_modes'], ['skill', 'Kỹ năng', 'skills'],
 ] as const;
+const GRANULARITY_OPTIONS = [
+  { value: 'auto', label: 'Tự động' },
+  { value: 'day', label: 'Theo ngày' },
+  { value: 'week', label: 'Theo tuần' },
+  { value: 'month', label: 'Theo tháng' },
+];
+const SKILL_CATEGORY_OPTIONS = [
+  { value: '', label: 'Tất cả' },
+  { value: 'LANGUAGE', label: 'Ngôn ngữ lập trình' },
+  { value: 'FRAMEWORK', label: 'Framework / Thư viện' },
+  { value: 'DATABASE', label: 'Cơ sở dữ liệu' },
+  { value: 'CLOUD', label: 'Cloud' },
+  { value: 'TOOL', label: 'Công cụ' },
+  { value: 'CONCEPT', label: 'Khái niệm' },
+  { value: 'OTHER', label: 'Khác' },
+];
 export function MarketPage() {
   const [tab, setTab] = useState<MarketTab>('overview');
   const [filters, setFilters] = useState<MarketFilters>({ include_expired: false });
+  const [companyInput, setCompanyInput] = useState('');
+  const [skillSearchInput, setSkillSearchInput] = useState('');
   const [revision, setRevision] = useState(0);
   const [granularity, setGranularity] = useState<Granularity>('auto');
   const [skills, setSkills] = useState<SkillsOptions>({ limit: 25 });
   const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  // Debounce free-text inputs (300ms) to avoid per-keystroke API bursts
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setFilters(current => ({ ...current, company: companyInput.trim() || undefined }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [companyInput]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSkills(current => ({ ...current, search: skillSearchInput.trim() || undefined }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [skillSearchInput]);
+
   const catalog = useMarketQuery(`catalog:${revision}`, signal => getMarketFilters(signal));
-  const update = (key: keyof MarketFilters, value: string) => setFilters(current => ({ ...current, [key]: value || undefined }));
+  const update = (key: keyof MarketFilters, value: string) => {
+    if (key === 'company') setCompanyInput(value);
+    setFilters(current => ({ ...current, [key]: value || undefined }));
+  };
   const invalidDates = !!(filters.date_from && filters.date_to && filters.date_from > filters.date_to);
   const query: MarketQuery = { ...filters, ...(tab === 'hiring-trends' ? { granularity } : {}), ...(tab === 'skills' ? skills : {}) };
   const options = (items: FilterOption[] = [], selected?: string) => [{ value: '', label: 'Tất cả' }, ...items.map(i => ({ value: i.value, label: `${i.label} (${i.jobs})` })), ...(selected && !items.some(i => i.value === selected) ? [{ value: selected, label: selected }] : [])];
@@ -64,11 +101,11 @@ export function MarketPage() {
       <div id="market-advanced-filters" hidden={!advancedOpen} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {filterFields.filter(([field]) => field !== 'category' && field !== 'location').map(([field, label, catalogField]) => <Select key={field} label={field === 'region' ? 'Vùng' : label} value={filters[field] ?? ''} options={options(catalog.data?.[catalogField], filters[field])} onChange={e => update(field, e.target.value)} />)}
-          <Input label="Tên công ty chuẩn hóa (chính xác)" value={filters.company ?? ''} maxLength={200} onChange={e => update('company', e.target.value)} />
+          <Input label="Tên công ty chuẩn hóa (chính xác)" placeholder="VD: FPT Software..." value={companyInput} maxLength={200} onChange={e => setCompanyInput(e.target.value)} />
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!filters.include_expired} onChange={e => setFilters(f => ({ ...f, include_expired: e.target.checked }))} />Bao gồm tin hết hạn</label>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs"><Button variant="ghost" size="sm" onClick={() => { setFilters({ include_expired: false }); setSkills({ limit: 25 }); }}>Xóa bộ lọc</Button><span className="text-text-secondary">Mặc định chỉ tin đang hoạt động · bộ lọc áp dụng cho mọi tab</span></div>
+      <div className="flex flex-wrap items-center gap-2 text-xs"><Button variant="ghost" size="sm" onClick={() => { setCompanyInput(''); setSkillSearchInput(''); setFilters({ include_expired: false }); setSkills({ limit: 25 }); }}>Xóa bộ lọc</Button><span className="text-text-secondary">Mặc định chỉ tin đang hoạt động · bộ lọc áp dụng cho mọi tab</span></div>
       <div className="flex flex-wrap gap-2">{filterFields.filter(([field]) => !!filters[field]).map(([field, label, catalogField]) => <Button key={field} variant="outline" size="sm" onClick={() => update(field, '')} aria-label={`Xóa bộ lọc ${label}: ${filters[field]}`}>{label.replace(' (derived)', '')}: {catalog.data?.[catalogField]?.find(item => item.value === filters[field])?.label ?? filters[field]} ×</Button>)}{filters.company && <Button variant="outline" size="sm" onClick={() => update('company', '')}>Công ty: {filters.company} ×</Button>}{filters.include_expired && <Button variant="outline" size="sm" onClick={() => setFilters(f => ({ ...f, include_expired: false }))}>Bao gồm tin hết hạn ×</Button>}</div>
       {catalog.error && <p role="alert" className="text-xs text-danger-700">Danh mục bộ lọc: {catalog.error} <button className="underline" onClick={() => setRevision(r => r + 1)}>Thử lại</button></p>}
         </div>
@@ -76,11 +113,11 @@ export function MarketPage() {
       {invalidDates && <p role="alert" className="mt-3 text-sm text-danger-700">Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.</p>}
     </Card>
     <Tabs value={tab} onValueChange={value => setTab(value as MarketTab)}>
-      <div className="overflow-x-auto pb-1"><TabsList aria-label="Market intelligence views">{tabs.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></div>
+      <div className="overflow-x-auto pb-1"><TabsList aria-label="Các góc nhìn phân tích thị trường">{tabs.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></div>
       {tabs.map(([value]) => <TabsContent key={value} value={value} className="space-y-4">
         {tab === value && <>
-          {tab === 'hiring-trends' && <div className="max-w-xs"><Select label="Độ chi tiết thời gian" value={granularity} onChange={e => setGranularity(e.target.value as Granularity)} options={['auto', 'day', 'week', 'month'].map(v => ({ value: v, label: v }))} /></div>}
-          {tab === 'skills' && <div className="grid gap-3 sm:grid-cols-3"><Input label="Tìm kỹ năng trong bảng" value={skills.search ?? ''} maxLength={80} onChange={e => setSkills(s => ({ ...s, search: e.target.value }))} /><Select label="Nhóm kỹ năng" value={skills.skill_category ?? ''} options={[{ value: '', label: 'Tất cả' }, ...['LANGUAGE', 'FRAMEWORK', 'DATABASE', 'CLOUD', 'TOOL', 'CONCEPT', 'OTHER'].map(v => ({ value: v, label: v }))]} onChange={e => setSkills(s => ({ ...s, skill_category: e.target.value }))} /><Select label="Số kỹ năng tối đa" value={String(skills.limit ?? 25)} options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))} onChange={e => setSkills(s => ({ ...s, limit: Number(e.target.value) }))} /></div>}
+          {tab === 'hiring-trends' && <div className="max-w-xs"><Select label="Độ chi tiết thời gian" value={granularity} onChange={e => setGranularity(e.target.value as Granularity)} options={GRANULARITY_OPTIONS} /></div>}
+          {tab === 'skills' && <div className="grid gap-3 sm:grid-cols-3"><Input label="Tìm kỹ năng trong bảng" placeholder="VD: Python, React, Docker..." value={skillSearchInput} maxLength={80} onChange={e => setSkillSearchInput(e.target.value)} /><Select label="Nhóm kỹ năng" value={skills.skill_category ?? ''} options={SKILL_CATEGORY_OPTIONS} onChange={e => setSkills(s => ({ ...s, skill_category: e.target.value }))} /><Select label="Số kỹ năng tối đa" value={String(skills.limit ?? 25)} options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))} onChange={e => setSkills(s => ({ ...s, limit: Number(e.target.value) }))} /></div>}
           {!invalidDates && renderTab()}
         </>}
       </TabsContent>)}
