@@ -3,12 +3,13 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Copy package files và cài đặt dependencies trước
+# Copy package files và cài đặt dependencies theo lockfile chuẩn xác
 COPY package*.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 
-# Copy toàn bộ mã nguồn bot vào container
+# Copy toàn bộ mã nguồn bot và biên dịch TypeScript
 COPY . .
+RUN npm run build
 
-# Chạy ở chế độ dev với tsx watch (hoặc npm start sau khi build)
-CMD ["npm", "run", "dev"]
+# Chạy bản build production đã biên dịch
+CMD ["npm", "start"]

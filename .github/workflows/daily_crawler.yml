@@ -3,20 +3,37 @@ on:
   schedule:
     - cron: "0 0 * * *" # Chạy 7:00 AM mỗi ngày (giờ VN)
   workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: "Chế độ quét (quick | standard | full)"
+        required: false
+        default: "standard"
+
+concurrency:
+  group: daily-crawler
+  cancel-in-progress: false
+
 jobs:
   crawl:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Trigger Batch Ingestion
+      - name: Trigger Background Batch Ingestion
         env:
-          BACKEND_API_URL: ${{ secrets.BACKEND_API_URL || vars.BACKEND_API_URL || 'http://localhost:8000' }}
+          BACKEND_API_URL: ${{ secrets.BACKEND_API_URL || vars.BACKEND_API_URL }}
           INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET || vars.INTERNAL_API_SECRET }}
+          SCAN_MODE: ${{ github.event.inputs.scan_mode || 'standard' }}
         run: |
+          if [ -z "$BACKEND_API_URL" ]; then
+            echo "BACKEND_API_URL is not configured (set repository secret or variable)." >&2
+            exit 1
+          fi
           if [ -z "$INTERNAL_API_SECRET" ]; then
-            echo "INTERNAL_API_SECRET is not configured (set secret or variable)." >&2
+            echo "INTERNAL_API_SECRET is not configured (set repository secret or variable)." >&2
             exit 1
           fi
 
-          curl --fail-with-body --show-error --silent \
-               -X POST "${BACKEND_API_URL%/}/api/v1/jobs/daily-batch" \
+          # Trigger asynchronously (HTTP 202) to avoid Render/Cloudflare 100s proxy timeouts
+          curl --fail-with-body --show-error --silent --max-time 60 \
+               -X POST "${BACKEND_API_URL%/}/api/v1/jobs/daily-batch?scan_mode=${SCAN_MODE}&background=true" \
                -H "X-Internal-Secret: ${INTERNAL_API_SECRET}"

@@ -1,10 +1,21 @@
 services:
   # ----------------------------------------------------------------------------
+  # 0. Frontend Build: Tự động build React + Vite SPA ra ./frontend/dist
+  # ----------------------------------------------------------------------------
+  frontend-build:
+    image: node:22-alpine
+    working_dir: /frontend
+    volumes:
+      - ./frontend:/frontend
+      - frontend_node_modules:/frontend/node_modules
+    command: sh -c "npm ci --no-audit --no-fund && npm run build"
+    restart: "no"
+
+  # ----------------------------------------------------------------------------
   # 1. Database: PostgreSQL 16 tích hợp sẵn extension pgvector
   # ----------------------------------------------------------------------------
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: jobhunter_postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-jobhunter}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobhunter_secure_password}
@@ -23,11 +34,10 @@ services:
     restart: unless-stopped
 
   # ----------------------------------------------------------------------------
-  # 2. In-Memory Queue: Redis cho background workers và cache
+  # 2. In-Memory Queue / Rate-Limit Store: Redis
   # ----------------------------------------------------------------------------
   redis:
     image: redis:7-alpine
-    container_name: jobhunter_redis
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -58,10 +68,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     image: job-hunt-backend:latest
-    container_name: jobhunter_backend
-    user: "root"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter_secure_password}@postgres:5432/${POSTGRES_DB:-jobhunter_db}
       - REDIS_URL=redis://redis:6379/0
@@ -70,8 +79,15 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
+      - backend_storage:/app/storage
       - ./frontend:/frontend:ro
-      - ./context:/context:ro
+      - ./context.example:/context.example:ro
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     depends_on:
       frontend-build:
         condition: service_completed_successfully
@@ -79,6 +95,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      frontend-build:
+        condition: service_completed_successfully
     networks:
       - jobhunter_net
     restart: unless-stopped
@@ -91,25 +109,24 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     image: job-hunt-backend:latest
-    container_name: jobhunter_workers
-    user: "root"
     command: python -m app.worker
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter_secure_password}@postgres:5432/${POSTGRES_DB:-jobhunter_db}
       - REDIS_URL=redis://redis:6379/0
     volumes:
       - ./backend:/app
-      - ./workers:/workers
-      - ./context:/context:ro
+      - backend_storage:/app/storage
+      - ./context.example:/context.example:ro
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       backend:
-        condition: service_started
+        condition: service_healthy
     networks:
       - jobhunter_net
     restart: unless-stopped
@@ -121,14 +138,14 @@ services:
     build:
       context: ./discord-bot
       dockerfile: Dockerfile
-    container_name: jobhunter_discord_bot
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - BACKEND_API_URL=http://backend:8000
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./discord-bot:/app
       - /app/node_modules
@@ -144,6 +161,10 @@ volumes:
   postgres_data:
     driver: local
   redis_data:
+    driver: local
+  backend_storage:
+    driver: local
+  frontend_node_modules:
     driver: local
 
 networks:

@@ -17,12 +17,16 @@ services:
       - key: INTERNAL_API_SECRET
         generateValue: true
       - key: ALLOWED_CORS_ORIGINS
-        value: "http://localhost:3000,http://localhost:5173"
-      - key: ADMIN_EMAIL
-        value: vyquochuy3005@gmail.com
-      - key: ADMIN_INITIAL_PASSWORD
         sync: false
-      - key: OPENAI_API_KEY
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_INITIAL_PASSWORD
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: MARKET_USD_TO_VND
+        value: "26000"
