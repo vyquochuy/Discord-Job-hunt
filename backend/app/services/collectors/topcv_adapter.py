@@ -16,6 +16,34 @@ from app.services.extraction.detail_fetcher import (
 
 logger = logging.getLogger("topcv_adapter")
 
+_TOPCV_TITLE_BADGE_RE = re.compile(
+    r"^(?:Phản\s*hồi\s*vượt\s*trội|Tin\s*nổi\s*bật|Tuyển\s*gấp|Nổi\s*bật|Mới|HOT|TOP)\s*",
+    re.IGNORECASE,
+)
+_TOPCV_COMPANY_BADGE_RE = re.compile(
+    r"^(?:Pro(?=[A-ZÀ-Ỹ])|Top(?=[A-ZÀ-Ỹ])|VIP\s+)",
+)
+
+
+def _clean_topcv_title(text: str) -> str:
+    cleaned = (text or "").strip()
+    while True:
+        nxt = _TOPCV_TITLE_BADGE_RE.sub("", cleaned).strip()
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    return cleaned or (text or "").strip()
+
+
+def _clean_topcv_company(text: str) -> str:
+    cleaned = _TOPCV_COMPANY_BADGE_RE.sub("", (text or "").strip()).strip()
+    return cleaned or (text or "").strip()
+
+
+def _clean_topcv_location(text: str) -> str:
+    cleaned = re.sub(r"\s*\(mới\)\s*", "", (text or "").strip(), flags=re.IGNORECASE).strip()
+    return cleaned or "Vietnam"
+
 
 class TopCVJobCollector(BaseJobCollector):
     """
@@ -101,17 +129,18 @@ class TopCVJobCollector(BaseJobCollector):
                             title = span_title.get_text(strip=True) if span_title else ""
                         if not title:
                             continue
+                        title = _clean_topcv_title(title)
 
                         rel_url = title_elem.get("href", "")
                         url = rel_url if rel_url.startswith("http") else f"{self.BASE_URL}{rel_url}"
 
                         # 2. Tên công ty
                         company_elem = card.select_one("a.company, .company-name, a[href*='/cong-ty/'], .name, span.company-name")
-                        company = company_elem.get_text(strip=True) if company_elem else "IT Company"
+                        company = _clean_topcv_company(company_elem.get_text(strip=True)) if company_elem else "IT Company"
 
                         # 3. Địa điểm
                         location_elem = card.select_one(".address, .city, .location")
-                        location = location_elem.get_text(strip=True) if location_elem else "Vietnam"
+                        location = _clean_topcv_location(location_elem.get_text(strip=True)) if location_elem else "Vietnam"
 
                         # 4. Mức lương
                         salary_elem = card.select_one(".salary, .badge-salary")
@@ -203,11 +232,21 @@ class TopCVJobCollector(BaseJobCollector):
             or parse_posted_datetime(payload.get("deadline_text"))
         )
 
+        title_clean = _clean_topcv_title(payload.get("title", ""))
+        company_clean = _clean_topcv_company(payload.get("company", ""))
+        location_clean = _clean_topcv_location(payload.get("location", "Vietnam"))
+        mode_text = f"{title_clean} {location_clean} {desc[:500]}".lower()
+        work_mode = WorkModeEnum.ONSITE
+        if "remote" in mode_text or "làm việc từ xa" in mode_text:
+            work_mode = WorkModeEnum.REMOTE
+        elif "hybrid" in mode_text:
+            work_mode = WorkModeEnum.HYBRID
+
         return JobExtractedData(
-            title=payload.get("title", "").strip(),
-            company_name=payload.get("company", "").strip(),
-            location=payload.get("location", "Vietnam"),
-            work_mode=WorkModeEnum.ONSITE,
+            title=title_clean,
+            company_name=company_clean,
+            location=location_clean,
+            work_mode=work_mode,
             level=JobLevelEnum.UNKNOWN,
             description=desc,
             skills_required=payload.get("skills", []),

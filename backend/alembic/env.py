@@ -35,8 +35,10 @@ def get_database_url() -> str:
         url = "postgresql+asyncpg://" + url[len("postgresql://"):]
     # Remove sslmode from query string (asyncpg không hỗ trợ)
     if "sslmode=" in url:
-        import re
-        url = re.sub(r"[?&]sslmode=[^&]*", "", url).rstrip("?")
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        parts = urlsplit(url)
+        filtered_qs = [(k, val) for k, val in parse_qsl(parts.query, keep_blank_values=True) if k.lower() != "sslmode"]
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
     return url
 
 

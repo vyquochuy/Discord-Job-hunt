@@ -12,6 +12,14 @@ import { Badge } from '../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
 import { EmptyState } from '../components/ui/empty-state';
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../components/ui/dialog';
+import {
   formatDate,
   getCompanyMonogram,
   getSourceBadgeInfo,
@@ -59,6 +67,14 @@ export const ResumePage: React.FC<ResumePageProps> = ({
   const [workspaceTab, setWorkspaceTab] = useState<'preview' | 'latex' | 'evidence' | 'coverletter'>('preview');
   const [latexDraft, setLatexDraft] = useState('');
   const [savingLatex, setSavingLatex] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const formatProvenancePct = (score?: number | null) => {
+    if (typeof score !== 'number' || Number.isNaN(score)) return 0;
+    const pct = score <= 1 ? score * 100 : score;
+    return Math.min(100, Math.max(0, Math.round(pct)));
+  };
 
   // Fetch Resume Hub List
   const fetchResumeHub = useCallback(async () => {
@@ -117,14 +133,20 @@ export const ResumePage: React.FC<ResumePageProps> = ({
     }
   }, [resumeId, fetchResumeHub, fetchResumeDetail]);
 
-  const handleDeleteResume = async (id: string, e?: React.MouseEvent) => {
+  const handleDeleteResume = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!confirm('Bạn có chắc chắn muốn xóa bản CV tạo thiết kế này?')) return;
+    setPendingDeleteId(id);
+  };
 
+  const confirmDeleteResume = async () => {
+    if (!pendingDeleteId) return;
+    const id = pendingDeleteId;
+    setDeleting(true);
     try {
       showToast('Đang xóa bản CV...', 'info');
       await resumeApi.deleteTailoredResumeById(id);
       showToast('Đã xóa thành công bản CV!', 'success');
+      setPendingDeleteId(null);
       if (resumeId === id) {
         onSelectResumeId(null);
       } else {
@@ -133,6 +155,8 @@ export const ResumePage: React.FC<ResumePageProps> = ({
     } catch (err: unknown) {
       const error = err as Error;
       showToast(`Lỗi xóa CV: ${error.message}`, 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -234,7 +258,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                     {sourceInfo.label}
                   </span>
                   <Badge variant="success" icon={<ShieldCheck className="w-3 h-3" />}>
-                    {Math.round(activeResume.provenance_score * 100)}% Provenance
+                    {formatProvenancePct(activeResume.provenance_score)}% Provenance
                   </Badge>
                 </div>
                 <div className="text-xs sm:text-sm font-semibold text-primary mt-1">
@@ -446,6 +470,25 @@ export const ResumePage: React.FC<ResumePageProps> = ({
             </TabsContent>
           </Tabs>
         </div>
+
+        <Dialog open={!!pendingDeleteId} onOpenChange={(open) => !deleting && !open && setPendingDeleteId(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>Xác nhận xóa bản CV?</DialogTitle>
+              <DialogDescription>
+                Thao tác này sẽ xóa vĩnh viễn bản CV LaTeX, PDF và Cover Letter đi kèm. Bạn không thể hoàn tác.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setPendingDeleteId(null)} disabled={deleting}>
+                Hủy
+              </Button>
+              <Button variant="danger" size="sm" onClick={confirmDeleteResume} loading={deleting}>
+                Xóa vĩnh viễn
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
@@ -472,7 +515,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
         <EmptyState
           icon={<FileText className="w-6 h-6 text-text-muted" />}
           title="Bạn chưa có bản CV tạo thiết kế nào"
-          description="Hãy chọn một công việc trong mục Khám phá việc làm và nhấn 'tạo thiết kế hồ sơ' để hệ thống tự động sinh bản CV LaTeX ATS tối ưu."
+          description="Hãy chọn một công việc trong mục Khám phá việc làm và nhấn 'Tạo thiết kế hồ sơ' để hệ thống tự động sinh bản CV LaTeX ATS tối ưu."
           action={
             <Button variant="primary" size="sm" onClick={onNavigateToJobs}>
               Khám phá việc làm ngay
@@ -511,7 +554,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                     </div>
 
                     <Badge variant="success" className="text-[10px] py-0">
-                      {Math.round(item.provenance_score * 100)}% Provenance
+                      {formatProvenancePct(item.provenance_score)}% Provenance
                     </Badge>
                   </div>
 
@@ -575,6 +618,25 @@ export const ResumePage: React.FC<ResumePageProps> = ({
           })}
         </div>
       )}
+
+      <Dialog open={!!pendingDeleteId} onOpenChange={(open) => !deleting && !open && setPendingDeleteId(null)}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa bản CV?</DialogTitle>
+            <DialogDescription>
+              Thao tác này sẽ xóa vĩnh viễn bản CV LaTeX, PDF và Cover Letter đi kèm. Bạn không thể hoàn tác.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setPendingDeleteId(null)} disabled={deleting}>
+              Hủy
+            </Button>
+            <Button variant="danger" size="sm" onClick={confirmDeleteResume} loading={deleting}>
+              Xóa vĩnh viễn
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

@@ -28,19 +28,21 @@ import {
 } from 'lucide-react';
 
 export interface DashboardPageProps {
-  onNavigate: (view: 'dashboard' | 'jobs' | 'recommendations' | 'resume' | 'applications' | 'profile' | 'system') => void;
+  refreshKey?: number;
+  onNavigate: (view: 'dashboard' | 'jobs' | 'market' | 'recommendations' | 'resume' | 'applications' | 'profile' | 'system') => void;
   onOpenJobDetail: (jobId: string) => void;
   onOpenScanner: () => void;
   onOpenManualIngest: () => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
+  refreshKey = 0,
   onNavigate,
   onOpenJobDetail,
   onOpenScanner,
   onOpenManualIngest,
 }) => {
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, isSuperuser, openAuthModal } = useAuth();
   const { showToast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -64,9 +66,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       // 2. Protected counts if authenticated
       if (isAuthenticated) {
         const [recs, saved, apps] = await Promise.all([
-          matchesApi.getTopRecommendations(5).catch(() => []),
+          matchesApi.getTopRecommendations(20).catch(() => []),
           jobsApi.getSavedJobs().catch(() => []),
-          applicationsApi.getApplications(1, 10).catch(() => []),
+          applicationsApi.getApplications(1, 50).catch(() => []),
         ]);
 
         setTopRecs(recs || []);
@@ -86,7 +88,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   useEffect(() => {
     fetchDashboardData();
-  }, [fetchDashboardData]);
+  }, [fetchDashboardData, refreshKey]);
 
   const handleSyncContext = async () => {
     if (!isAuthenticated) {
@@ -127,23 +129,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             >
               <span>Nhập JD thủ công</span>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSyncContext}
-              loading={syncing}
-              icon={<RefreshCw className="w-3.5 h-3.5" />}
-            >
-              <span>Đồng bộ Context</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={onOpenScanner}
-              icon={<Search className="w-3.5 h-3.5" />}
-            >
-              <span>Quét tin tuyển dụng</span>
-            </Button>
+            {isSuperuser && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSyncContext}
+                  loading={syncing}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  <span>Đồng bộ Context</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={onOpenScanner}
+                  icon={<Search className="w-3.5 h-3.5" />}
+                >
+                  <span>Quét tin tuyển dụng</span>
+                </Button>
+              </>
+            )}
           </>
         }
       />
@@ -206,12 +212,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
             {/* Metric 4: Applications Count */}
             <Card className="app-stat-card p-4 sm:p-5 flex items-center gap-4 hover:border-border-strong transition-colors">
-              <div className="w-12 h-12 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center flex-shrink-0 border border-violet-100">
+              <div className="w-12 h-12 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center flex-shrink-0 border border-primary-100">
                 <Send className="w-6 h-6" />
               </div>
               <div className="min-w-0">
                 <div className="text-2xl font-bold text-text-primary tracking-tight leading-none">
-                  {isAuthenticated && appsCount !== null ? appsCount : '—'}
+                  {isAuthenticated && appsCount !== null ? (appsCount >= 50 ? '50+' : appsCount) : '—'}
                 </div>
                 <div className="text-xs text-text-secondary mt-1 font-medium leading-snug line-clamp-2">
                   {isAuthenticated ? 'Hồ sơ đã nộp' : 'Đăng nhập để xem'}
@@ -289,7 +295,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           />
         ) : (
           <div className="space-y-3">
-            {topRecs.map((rec) => {
+            {topRecs.slice(0, 5).map((rec) => {
               const monogram = getCompanyMonogram(rec.company_name);
               const sourceInfo = getSourceBadgeInfo(rec.source);
 

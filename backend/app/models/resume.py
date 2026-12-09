@@ -44,6 +44,7 @@ class ApplicationStatusEnum(str, enum.Enum):
     FAILED = "FAILED"
     REJECTED = "REJECTED"
     INTERVIEW = "INTERVIEW"
+    OFFER = "OFFER"
 
 
 class ApplicationChannelEnum(str, enum.Enum):

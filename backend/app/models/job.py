@@ -172,8 +172,8 @@ class Job(Base):
         index=True
     )
 
-    posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -199,8 +199,20 @@ class Job(Base):
     def source_url(self) -> Optional[str]:
         return self.raw_job.source_url if self.raw_job else None
 
+    @property
+    def description_snippet(self) -> Optional[str]:
+        if not self.description:
+            return None
+        import re
+        clean = re.sub(r"<[^>]+>", " ", self.description)
+        clean = re.sub(r"\s+", " ", clean).strip()
+        if len(clean) <= 220:
+            return clean
+        return clean[:217].rstrip() + "..."
+
     __table_args__ = (
         Index("ix_jobs_company_title", "normalized_company", "normalized_title"),
+        Index("ix_jobs_status_created_at", "status", "created_at"),
     )
 
 

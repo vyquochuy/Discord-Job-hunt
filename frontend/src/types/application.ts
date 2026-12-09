@@ -1,5 +1,5 @@
-export type ApplicationStatus = 'DRAFT' | 'READY' | 'SENT' | 'INTERVIEW' | 'OFFER' | 'REJECTED';
-export type ApplicationChannel = 'EMAIL' | 'PLATFORM' | 'DIRECT' | 'OTHER';
+export type ApplicationStatus = 'DRAFT' | 'READY' | 'SENT' | 'FAILED' | 'INTERVIEW' | 'OFFER' | 'REJECTED';
+export type ApplicationChannel = 'EMAIL' | 'PORTAL' | 'MANUAL' | 'PLATFORM' | 'DIRECT' | 'OTHER';
 
 export interface Application {
   id: string;

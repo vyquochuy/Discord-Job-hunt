@@ -89,19 +89,30 @@ def compute_technical_skill_signal(
             missing_required=[],
             matched_preferred=[],
             missing_preferred=[],
-            required_coverage=1.0,
-            preferred_coverage=1.0,
+            required_coverage=1.0 if job.level == JobLevelEnum.INTERN else 0.5,
+            preferred_coverage=1.0 if job.level == JobLevelEnum.INTERN else 0.5,
             has_technical_requirements=False,
         )
-        signal = MatchSignal(
-            name="technical_skill_match",
-            score=1.0,
-            weight=SCORING_WEIGHTS["technical_skill_match"],
-            confidence=ConfidenceLevel.HIGH,
-            evidence_status=EvidenceStatus.NOT_REQUIRED,
-            reason="Tin tuyển dụng không yêu cầu từ khóa kỹ thuật chuyên biệt (tập trung năng lực nền tảng)",
-            evidence=[],
-        )
+        if job.level == JobLevelEnum.INTERN:
+            signal = MatchSignal(
+                name="technical_skill_match",
+                score=1.0,
+                weight=SCORING_WEIGHTS["technical_skill_match"],
+                confidence=ConfidenceLevel.HIGH,
+                evidence_status=EvidenceStatus.NOT_REQUIRED,
+                reason="Tin tuyển dụng Thực tập sinh không yêu cầu từ khóa kỹ thuật chuyên biệt (tập trung năng lực nền tảng)",
+                evidence=[],
+            )
+        else:
+            signal = MatchSignal(
+                name="technical_skill_match",
+                score=0.5,
+                weight=SCORING_WEIGHTS["technical_skill_match"],
+                confidence=ConfidenceLevel.INSUFFICIENT_EVIDENCE,
+                evidence_status=EvidenceStatus.INSUFFICIENT_EVIDENCE,
+                reason="Tin tuyển dụng chưa có kỹ năng kỹ thuật chuẩn hóa để đối soát (điểm trung tính 50%)",
+                evidence=[],
+            )
         return signal, skill_match
 
     skill_match = match_skills_deterministic(
@@ -507,6 +518,16 @@ def calculate_match_score(
             warnings.append(
                 f"Điểm số bị giới hạn tối đa 50.0 do độ phủ kỹ năng bắt buộc ({(skill_match.required_coverage * 100):.1f}%) dưới 30%"
             )
+    elif (
+        not skill_match.has_technical_requirements
+        and job.level != JobLevelEnum.INTERN
+        and final_score > 68.0
+    ):
+        # Tin non-Intern không trích xuất được kỹ năng kỹ thuật nào không thể đạt STRONG_MATCH (>= 80)
+        final_score = 68.0
+        warnings.append(
+            "Điểm số được giới hạn tối đa 68.0 do tin tuyển dụng chưa có kỹ năng kỹ thuật chuẩn hóa để đối soát"
+        )
 
     # 5. Recommendation
     recommendation = derive_recommendation(final_score, eligibility)

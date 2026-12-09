@@ -45,6 +45,7 @@ class Settings(BaseSettings):
         insecure_defaults = {
             "change_me_to_a_secure_random_string_32_chars",
             "job_hunter_platform_secret_key_web_2026_flexible_auth",
+            "change_me_to_a_secure_random_jwt_secret_64_chars",
         }
 
         env = info.data.get("ENVIRONMENT", "").lower().strip()
@@ -75,8 +76,10 @@ class Settings(BaseSettings):
         elif cleaned.startswith("postgresql://") and not cleaned.startswith("postgresql+"):
             cleaned = cleaned.replace("postgresql://", "postgresql+asyncpg://", 1)
         if "sslmode=" in cleaned:
-            import re
-            cleaned = re.sub(r"[?&]sslmode=[^&]*", "", cleaned).rstrip("?")
+            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+            parts = urlsplit(cleaned)
+            filtered_qs = [(k, val) for k, val in parse_qsl(parts.query, keep_blank_values=True) if k.lower() != "sslmode"]
+            cleaned = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
         return cleaned
 
 

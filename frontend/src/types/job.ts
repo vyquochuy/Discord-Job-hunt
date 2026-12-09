@@ -35,6 +35,7 @@ export interface Job {
   created_at?: string;
   updated_at?: string;
   description?: string;
+  description_snippet?: string | null;
   description_raw?: string;
 }
 

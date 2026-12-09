@@ -3,8 +3,14 @@ name: Database Migration to Supabase
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - "backend/alembic/**"
+
+concurrency:
+  group: db-migrate-production
+  cancel-in-progress: false
 
 jobs:
   migrate:
@@ -214,7 +220,6 @@ jobs:
           print(f"DB     : {parsed.path}")
           print(f"User   : {parsed.username}")
           print(f"Password present: {'YES' if parsed.password else 'NO'}")
-          print(f"Password length: {len(parsed.password or '')}")
           print()
 
           async def test():

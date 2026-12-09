@@ -72,13 +72,15 @@ export function triggerCollection(source = 'mock', limit = 5): Promise<unknown> 
 }
 
 export interface ManualIngestPayload {
+  mode: 'text' | 'url';
   raw_text?: string;
-  source_url?: string;
+  url?: string;
   auto_match?: boolean;
 }
 
 export function ingestManualJob(payload: ManualIngestPayload): Promise<{
-  job: Job;
+  status: string;
+  job?: JobDetail | null;
   match?: unknown;
   message?: string;
 }> {

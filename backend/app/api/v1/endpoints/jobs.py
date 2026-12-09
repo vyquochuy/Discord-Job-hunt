@@ -1,6 +1,9 @@
+import asyncio
 import uuid
-from typing import List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -44,6 +47,9 @@ from app.services.job_filters import get_job_filters
 from app.services.saved_job_service import saved_job_service
 
 router = APIRouter()
+
+# Lightweight in-memory tracker for background daily-batch runs
+_SCAN_RUNS: Dict[str, Dict[str, Any]] = {}
 
 
 @router.get("", response_model=JobListResponse)
@@ -178,7 +184,7 @@ async def ingest_manual_job(
     Nạp tin tuyển dụng thủ công từ Văn bản thô (Facebook/Zalo/Email) hoặc URL trực tiếp.
     Chuẩn hóa tự động, kiểm tra trùng lặp 3 tầng, sinh embedding và tính điểm phù hợp 7 tín hiệu tức thì.
     """
-    return await manual_ingestion_service.ingest(db=db, payload=payload)
+    return await manual_ingestion_service.ingest(db=db, payload=payload, user_id=_user.id)
  
  
 @router.get("/{job_id}", response_model=JobDetailResponse)
@@ -278,17 +284,52 @@ async def trigger_collection(
 async def trigger_daily_batch(
     limit_per_source: int = Query(50, ge=1, le=500, description="Số lượng tin tối đa mỗi nguồn cho custom/legacy scan"),
     scan_mode: Optional[str] = Query(None, description="quick | standard | full | custom"),
+    background: bool = Query(False, description="Chạy nền trả về 202 Accepted + run_id để tránh timeout proxy"),
     db: AsyncSession = Depends(get_db),
     _auth: bool = Depends(verify_admin_access),
 ):
     """
     Kích hoạt toàn bộ chu kỳ Daily Autonomous Job Scan & Intelligence (Yêu cầu quyền Quản trị):
     Sync Context -> Sync Taxonomy -> Ingest Jobs (0 LLM Cost) -> Match & Score -> Rank Top Recommendations.
+    Hỗ trợ `background=true` trả về HTTP 202 kèm `run_id` để theo dõi qua `GET /api/v1/jobs/daily-batch/{run_id}`.
     """
     from app.services.daily_runner import daily_batch_runner
 
     if scan_mode and scan_mode.lower() not in {"quick", "standard", "full", "custom"}:
         raise HTTPException(status_code=422, detail="scan_mode must be quick, standard, full, or custom")
+
+    if background:
+        run_id = str(uuid.uuid4())
+        _SCAN_RUNS[run_id] = {
+            "run_id": run_id,
+            "status": "RUNNING",
+            "scan_mode": scan_mode or "legacy",
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "finished_at": None,
+            "summary": None,
+            "error": None,
+        }
+
+        async def _run_bg():
+            try:
+                summary = await daily_batch_runner.run_daily_batch(
+                    session=None,
+                    limit_per_source=limit_per_source,
+                    scan_mode=scan_mode,
+                )
+                _SCAN_RUNS[run_id]["status"] = "COMPLETED"
+                _SCAN_RUNS[run_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _SCAN_RUNS[run_id]["summary"] = summary.model_dump(mode="json")
+            except Exception as exc:
+                _SCAN_RUNS[run_id]["status"] = "FAILED"
+                _SCAN_RUNS[run_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _SCAN_RUNS[run_id]["error"] = str(exc)
+
+        asyncio.create_task(_run_bg())
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=_SCAN_RUNS[run_id],
+        )
 
     summary = await daily_batch_runner.run_daily_batch(
         session=db,
@@ -296,6 +337,18 @@ async def trigger_daily_batch(
         scan_mode=scan_mode,
     )
     return summary
+
+
+@router.get("/daily-batch/{run_id}")
+async def get_daily_batch_status(
+    run_id: str,
+    _auth: bool = Depends(verify_admin_access),
+):
+    """Kiểm tra trạng thái một lượt chạy Daily Batch ở chế độ background."""
+    run = _SCAN_RUNS.get(run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scan run '{run_id}' not found")
+    return run
 
 
 @router.get("/taxonomy/skills", response_model=List[SkillTaxonomyResponse])

@@ -280,6 +280,33 @@ def merge_detail_into_payload(
     if result.is_expired:
         merged["is_expired"] = True
 
+    # Làm giàu tên công ty / địa điểm từ JSON-LD JobPosting nếu listing chỉ có placeholder chung
+    if isinstance(result.json_ld, dict):
+        placeholder_companies = {
+            "", "topdev tech employer", "topdev tech company",
+            "it company", "careerlink employer", "itnavi employer",
+        }
+        cur_comp = str(merged.get("company") or "").strip()
+        hiring_org = result.json_ld.get("hiringOrganization")
+        ld_comp = ""
+        if isinstance(hiring_org, dict):
+            ld_comp = str(hiring_org.get("name") or "").strip()
+        elif isinstance(hiring_org, str):
+            ld_comp = hiring_org.strip()
+        if ld_comp and cur_comp.lower() in placeholder_companies:
+            merged["company"] = ld_comp
+
+        cur_loc = str(merged.get("location") or "").strip()
+        if cur_loc.lower() in {"", "vietnam", "việt nam"}:
+            job_loc = result.json_ld.get("jobLocation")
+            loc_obj = job_loc[0] if isinstance(job_loc, list) and job_loc else job_loc
+            if isinstance(loc_obj, dict):
+                addr = loc_obj.get("address") or {}
+                if isinstance(addr, dict):
+                    locality = str(addr.get("addressLocality") or addr.get("addressRegion") or "").strip()
+                    if locality:
+                        merged["location"] = locality
+
     listing_skills = [str(s) for s in (merged.get("skills") or [])]
     seen = {s.strip().lower() for s in listing_skills if s}
     for skill in result.skills:

@@ -164,12 +164,33 @@ class ITViecJobCollector(BaseJobCollector):
         payload = raw.raw_payload or {}
 
         # Bóc tách description: ưu tiên JD đầy đủ từ Detail Enrichment
-        # (payload["description"]), fallback về HTML card listing nếu chưa có.
+        # (payload["description"]), fallback về HTML card listing đã lọc UI chrome.
         desc = str(payload.get("description") or "").strip()
-        if not desc and raw.raw_html:
-            desc = BeautifulSoup(raw.raw_html, "html.parser").get_text(separator="\n", strip=True)
+        raw_card_text = ""
+        if raw.raw_html:
+            raw_card_text = BeautifulSoup(raw.raw_html, "html.parser").get_text(separator="\n", strip=True)
+        if not desc and raw_card_text:
+            cleaned_lines = [
+                line.strip()
+                for line in raw_card_text.splitlines()
+                if line.strip()
+                and not re.match(
+                    r"^(SUPER HOT|HOT|NEW|Sign in to view salary|Posted\s+\d+.*ago)$",
+                    line.strip(),
+                    re.IGNORECASE,
+                )
+            ]
+            desc = "\n".join(cleaned_lines)
         if not desc:
             desc = f"{payload.get('title', '')} at {payload.get('company', '')}"
+
+        # Suy luận work_mode từ title / location / card text
+        mode_probe = f"{payload.get('title', '')} {payload.get('location', '')} {raw_card_text} {desc[:500]}".lower()
+        work_mode = WorkModeEnum.ONSITE
+        if "remote" in mode_probe:
+            work_mode = WorkModeEnum.REMOTE
+        elif "hybrid" in mode_probe:
+            work_mode = WorkModeEnum.HYBRID
 
         # Posted date: ưu tiên JSON-LD/Detail ISO, fallback relative text của card
         posted_at = (
@@ -185,7 +206,7 @@ class ITViecJobCollector(BaseJobCollector):
             title=payload.get("title", "").strip(),
             company_name=payload.get("company", "").strip(),
             location=payload.get("location", "Ho Chi Minh City"),
-            work_mode=WorkModeEnum.ONSITE,
+            work_mode=work_mode,
             level=JobLevelEnum.UNKNOWN,
             description=desc,
             skills_required=payload.get("skills", []),

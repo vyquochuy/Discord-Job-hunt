@@ -1,5 +1,17 @@
-export type Eligibility = 'ELIGIBLE' | 'BORDERLINE' | 'INELIGIBLE';
-export type RecommendationCategory = 'TOP_CHOICE' | 'STRONG_FIT' | 'BORDERLINE' | 'STRETCH' | 'NOT_RECOMMENDED' | string;
+export type Eligibility = 'ELIGIBLE' | 'UNCERTAIN' | 'BLOCKED' | 'BORDERLINE' | 'INELIGIBLE';
+export type RecommendationCategory =
+  | 'STRONG_MATCH'
+  | 'GOOD_MATCH'
+  | 'WEAK_MATCH'
+  | 'POOR_MATCH'
+  | 'DO_NOT_APPLY'
+  | 'REVIEW_REQUIRED'
+  | 'TOP_CHOICE'
+  | 'STRONG_FIT'
+  | 'BORDERLINE'
+  | 'STRETCH'
+  | 'NOT_RECOMMENDED'
+  | string;
 
 export interface MatchSignal {
   name: string;
@@ -23,7 +35,8 @@ export interface JobMatch {
   missing_required_skills?: string[];
   missing_preferred_skills?: string[];
   warnings?: string[];
-  explanation_text?: string;
+  explanation?: string | null;
+  explanation_text?: string | null;
   signals?: Record<string, number | { score: number; name?: string }> | MatchSignal[];
   created_at?: string;
 }

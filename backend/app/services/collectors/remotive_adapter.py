@@ -46,10 +46,22 @@ class RemotiveJobCollector(BaseJobCollector):
 
                     data = response.json()
                     raw_jobs_list = data.get("jobs", [])
+                    allowed_cat_keywords = ("software", "dev", "devops", "sysadmin", "data", "qa", "cyber", "security", "product", "it", "tech", "engineering")
 
+                    allowed_cat_keywords = (
+                        "software", "dev", "devops", "sysadmin", "data",
+                        "qa", "quality", "security", "cyber", "cloud", "ai", "ml", "it",
+                    )
                     for item in raw_jobs_list:
                         if len(results) >= limit:
                             break
+                        item_cat = str(item.get("category") or "").strip().lower()
+                        if item_cat and not any(k in item_cat for k in allowed_cat_keywords):
+                            continue
+
+                        item_cat = str(item.get("category") or "").lower()
+                        if item_cat and not any(k in item_cat for k in allowed_cat_keywords):
+                            continue
 
                         job_id = str(item.get("id"))
                         if job_id in seen_ids:

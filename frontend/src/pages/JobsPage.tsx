@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 
 export interface JobsPageProps {
+  refreshKey?: number;
   onOpenJobDetail: (jobId: string) => void;
   onOpenManualIngest: () => void;
   onOpenScanner: () => void;
@@ -28,6 +29,7 @@ export interface JobsPageProps {
 const PAGE_SIZE = 12;
 
 export const JobsPage: React.FC<JobsPageProps> = ({
+  refreshKey = 0,
   onOpenJobDetail,
   onOpenManualIngest,
   onOpenScanner,
@@ -109,7 +111,7 @@ export const JobsPage: React.FC<JobsPageProps> = ({
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [debouncedKeyword, workMode, level, source, location, page, showToast]);
+  }, [debouncedKeyword, workMode, level, source, location, page, refreshKey, showToast]);
 
   const handleResetFilters = () => {
     setKeyword('');

@@ -53,6 +53,7 @@ const AppContent: React.FC = () => {
   const [jobDetailOpen, setJobDetailOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualIngestOpen, setManualIngestOpen] = useState(false);
+  const [dataRevision, setDataRevision] = useState(0);
 
   // Initialize route on mount
   useEffect(() => {
@@ -125,10 +126,9 @@ const AppContent: React.FC = () => {
   const handleApplyJob = useCallback(
     async (jobId: string) => {
       try {
-        await applicationsApi.createApplication({
-          job_id: jobId,
-          status: 'READY',
-          notes: 'Tạo nhanh từ chi tiết công việc',
+        await applicationsApi.submitApplication(jobId, {
+          channel: 'MANUAL',
+          simulate_only: true,
         });
         showToast('Đã lưu đơn ứng tuyển vào danh sách theo dõi!', 'success');
         setJobDetailOpen(false);
@@ -145,6 +145,7 @@ const AppContent: React.FC = () => {
     <AppShell activeView={activeView} onNavigate={navigateTo}>
       {activeView === 'dashboard' && (
         <DashboardPage
+          refreshKey={dataRevision}
           onNavigate={navigateTo}
           onOpenJobDetail={handleOpenJobDetail}
           onOpenScanner={() => setScannerOpen(true)}
@@ -154,6 +155,7 @@ const AppContent: React.FC = () => {
 
       {activeView === 'jobs' && (
         <JobsPage
+          refreshKey={dataRevision}
           onOpenJobDetail={handleOpenJobDetail}
           onOpenManualIngest={() => setManualIngestOpen(true)}
           onOpenScanner={() => setScannerOpen(true)}
@@ -203,6 +205,7 @@ const AppContent: React.FC = () => {
         open={scannerOpen}
         onOpenChange={setScannerOpen}
         onScanCompleted={() => {
+          setDataRevision((r) => r + 1);
           showToast('Quét tin tuyển dụng hoàn tất!', 'success');
         }}
       />
@@ -211,6 +214,7 @@ const AppContent: React.FC = () => {
         open={manualIngestOpen}
         onOpenChange={setManualIngestOpen}
         onIngestCompleted={() => {
+          setDataRevision((r) => r + 1);
           showToast('Đã nạp tin tuyển dụng thành công!', 'success');
         }}
       />

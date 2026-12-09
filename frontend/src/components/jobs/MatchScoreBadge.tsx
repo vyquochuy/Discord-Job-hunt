@@ -61,15 +61,17 @@ export const MatchScoreBadge: React.FC<MatchScoreBadgeProps> = ({
             <Check className="w-3 h-3" /> Đạt điều kiện
           </span>
         );
+      case 'UNCERTAIN':
       case 'BORDERLINE':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-warning-700 bg-warning-50 border border-warning-200 px-2 py-0.5 rounded">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-warning-700 bg-warning-50 border border-warning-200 px-2 py-0.5 rounded whitespace-nowrap">
             <HelpCircle className="w-3 h-3" /> Cần đối soát
           </span>
         );
+      case 'BLOCKED':
       case 'INELIGIBLE':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-danger-700 bg-danger-50 border border-danger-200 px-2 py-0.5 rounded">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-danger-700 bg-danger-50 border border-danger-200 px-2 py-0.5 rounded whitespace-nowrap">
             <AlertCircle className="w-3 h-3" /> Không đủ ĐK
           </span>
         );

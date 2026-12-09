@@ -135,7 +135,7 @@ export class ApiClient {
       try {
         await fetch(`${this.baseUrl}/auth/logout`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getHeaders(),
           body: JSON.stringify({ refresh_token: this.refreshToken }),
         });
       } catch (_) {}
@@ -147,7 +147,6 @@ export class ApiClient {
       localStorage.removeItem('jh_access_token');
       localStorage.removeItem('jh_refresh_token');
     }
-    this.notifyAuthExpired();
   }
 
   async refreshAuthToken(): Promise<string> {
@@ -236,8 +235,13 @@ export class ApiClient {
       });
       return response;
     } catch (err: unknown) {
-      const error = err as Error;
-      if (didTimeout || error.name === 'AbortError') {
+      // Caller-initiated abort (e.g. React unmount / tab switch) must propagate as AbortError without retry
+      if (options.signal?.aborted && !didTimeout) {
+        const abortErr = new Error('Request aborted by caller');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      if (didTimeout) {
         const timeoutErr = new Error('Yêu cầu hết thời gian chờ (Backend cold start / Network timeout).');
         timeoutErr.name = 'TimeoutError';
         throw timeoutErr;
@@ -325,7 +329,24 @@ export class ApiClient {
           let errorMsg = `HTTP Error ${response.status}`;
           try {
             const errData = await response.json();
-            errorMsg = errData.detail || errData.message || errorMsg;
+            const rawDetail = errData.detail ?? errData.message;
+            if (typeof rawDetail === 'string' && rawDetail.trim()) {
+              errorMsg = rawDetail;
+            } else if (Array.isArray(rawDetail) && rawDetail.length > 0) {
+              errorMsg = rawDetail
+                .map((item: unknown) => {
+                  if (typeof item === 'string') return item;
+                  if (item && typeof item === 'object') {
+                    const obj = item as { loc?: unknown[]; msg?: string };
+                    const field = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
+                    return obj.msg ? (field ? `${String(field)}: ${obj.msg}` : obj.msg) : JSON.stringify(item);
+                  }
+                  return String(item);
+                })
+                .join('; ');
+            } else if (rawDetail && typeof rawDetail === 'object') {
+              errorMsg = JSON.stringify(rawDetail);
+            }
           } catch (_) {}
           const appErr = new Error(errorMsg) as Error & { status: number };
           appErr.status = response.status;
@@ -345,12 +366,17 @@ export class ApiClient {
         lastError = err;
         const error = err as Error & { status?: number };
 
+        // Caller-initiated AbortError must never be retried or trigger waking toasts
+        if (error.name === 'AbortError' || options.signal?.aborted) {
+          throw error;
+        }
+
         // 4xx app errors should not be retried
         if (error.status && error.status < 500) {
           throw error;
         }
 
-        const isTimeout = error.name === 'TimeoutError' || error.name === 'AbortError';
+        const isTimeout = error.name === 'TimeoutError';
         const isTransientNetwork =
           isTimeout ||
           error.name === 'TypeError' ||

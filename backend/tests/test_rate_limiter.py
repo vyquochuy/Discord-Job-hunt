@@ -19,8 +19,10 @@ def test_get_client_ip_direct_connection():
     assert get_client_ip(request) == "192.168.1.50"
 
 
-def test_get_client_ip_x_forwarded_for():
-    """Kiểm tra get_client_ip khi đi qua Reverse Proxy (Render / Nginx / ALB)."""
+def test_get_client_ip_x_forwarded_for(monkeypatch):
+    """Kiểm tra get_client_ip khi đi qua Reverse Proxy (Render / Nginx / ALB) chống XFF spoofing."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     scope = {
         "type": "http",
         "client": ("10.0.0.1", 12345),
@@ -29,16 +31,19 @@ def test_get_client_ip_x_forwarded_for():
         ],
     }
     request = Request(scope)
-    # Phải lấy IP đầu tiên của chuỗi (IP gốc của client)
-    assert get_client_ip(request) == "203.0.113.195"
+    # Phải lấy IP cuối cùng (proxy gắn vào) để chống client giả mạo IP đầu chuỗi
+    assert get_client_ip(request) == "150.172.238.178"
 
 
-def test_get_client_ip_cf_connecting_ip():
-    """Kiểm tra get_client_ip khi đi qua Cloudflare Pages/CDN."""
+def test_get_client_ip_cf_connecting_ip(monkeypatch):
+    """Kiểm tra get_client_ip khi đi qua Cloudflare Pages/CDN (ưu tiên hơn X-Forwarded-For)."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     scope = {
         "type": "http",
         "client": ("172.70.1.1", 12345),
         "headers": [
+            (b"x-forwarded-for", b"1.2.3.4"),
             (b"cf-connecting-ip", b"198.51.100.42"),
         ],
     }
@@ -46,8 +51,11 @@ def test_get_client_ip_cf_connecting_ip():
     assert get_client_ip(request) == "198.51.100.42"
 
 
-def test_rate_limiting_enforcement_and_isolation():
+def test_rate_limiting_enforcement_and_isolation(monkeypatch):
     """Kiểm tra rate limit kích hoạt 429 và phân lập hạn mức giữa các client IP khác nhau."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
     app = FastAPI()
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

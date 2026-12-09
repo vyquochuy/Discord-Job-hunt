@@ -1,6 +1,7 @@
-import React from 'react';
-import { Menu, LogIn, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Menu, LogIn, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { client } from '../../api/client';
 import { Button } from '../ui/button';
 import { ViewType } from './Sidebar';
 import { getCompanyMonogram } from '../../utils/formatters';
@@ -49,6 +50,17 @@ export interface TopbarProps {
 
 export const Topbar: React.FC<TopbarProps> = ({ activeView, onOpenMobileDrawer }) => {
   const { currentUser, isAuthenticated, openAuthModal } = useAuth();
+  const [backendWaking, setBackendWaking] = useState(false);
+
+  useEffect(() => {
+    const offWaking = client.onBackendWaking(() => setBackendWaking(true));
+    const offReady = client.onBackendReady(() => setBackendWaking(false));
+    return () => {
+      offWaking();
+      offReady();
+    };
+  }, []);
+
   const titleInfo = VIEW_TITLES[activeView] || { title: 'Job Hunter', subtitle: '' };
 
   const displayName = currentUser?.full_name || currentUser?.email?.split('@')[0] || 'User';
@@ -77,13 +89,26 @@ export const Topbar: React.FC<TopbarProps> = ({ activeView, onOpenMobileDrawer }
       <div className="flex items-center gap-3 flex-shrink-0">
         <ThemeSwitcher />
 
-        {/* Backend live indicator */}
+        {/* Backend reactive status indicator (no polling; driven by ApiClient cold-start events) */}
         <div
-          className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-50 border border-success-200 text-success-700 text-xs font-medium"
-          title="Kết nối Backend hoạt động bình thường"
+          className={
+            backendWaking
+              ? 'hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-50 border border-warning-200 text-warning-700 text-xs font-medium'
+              : 'hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-border text-text-secondary text-xs font-medium'
+          }
+          title={backendWaking ? 'Backend đang khởi động hoặc thử kết nối lại' : 'API client đang sẵn sàng'}
         >
-          <CheckCircle2 className="w-3.5 h-3.5 text-success-600" />
-          <span>Hệ thống sẵn sàng</span>
+          {backendWaking ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 text-warning-600 animate-spin" />
+              <span>Đang kết nối lại...</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5 text-success-600" />
+              <span>API sẵn sàng</span>
+            </>
+          )}
         </div>
 
         {isAuthenticated ? (
