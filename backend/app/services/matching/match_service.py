@@ -1,5 +1,4 @@
 import logging
-import re
 import uuid
 from typing import List, Optional, Tuple
 
@@ -84,8 +83,6 @@ class JobMatchService:
             s.name for s in candidate.skills
             if getattr(s, "category", "") in ("SOFT_SKILL", "soft_skills", "COMPETENCY")
         ]
-        if not soft_skills:
-            soft_skills = ["Problem-solving", "System design thinking", "Technical documentation", "Teamwork"]
 
         return CandidateProfileDTO(
             id=candidate.id,
@@ -110,24 +107,9 @@ class JobMatchService:
         req_skills: List[str] = []
         pref_skills: List[str] = []
 
-        noise_patterns = [
-            r"kinh nghi[ệe]m",
-            r"\+\d+",
-            r"soft\.\.\.",
-            r"đ[ạa]i h[ọo]c",
-            r"tr[ởo] l[êe]n",
-            r"software engineer",
-            r"it - ph",
-        ]
-
         for js in job.skills:
             raw_name = js.canonical_name or (js.skill.canonical_name if js.skill else "")
             if not raw_name or not raw_name.strip():
-                continue
-
-            # Bỏ qua các chuỗi rác trích xuất từ HTML tags
-            is_noise = any(re.search(pat, raw_name, re.IGNORECASE) for pat in noise_patterns)
-            if is_noise or len(raw_name) > 35:
                 continue
 
             canonical, category = skill_normalizer.normalize_skill(raw_name)
@@ -181,60 +163,7 @@ class JobMatchService:
         return candidate
 
     @classmethod
-    async def calculate_match_for_job(
-        cls,
-        session: AsyncSession,
-        job_id: uuid.UUID,
-        candidate_id: Optional[uuid.UUID] = None,
-        user_id: Optional[uuid.UUID] = None,
-        force_refresh: bool = False,
-    ) -> JobMatch:
-        """
-        Tính toán và lưu trữ kết quả phân tích match cho 1 tin tuyển dụng.
-        Nếu đã tồn tại và không yêu cầu force_refresh, trả về bản ghi cached.
-        """
-        candidate = await cls.get_candidate_or_raise(session, candidate_id=candidate_id, user_id=user_id)
-
-        # Kiểm tra cache
-        if not force_refresh:
-            existing = await match_repository.get_match_by_job_id(
-                session, candidate.id, job_id
-            )
-            if existing:
-                return existing
-
-        # Lấy chi tiết Job từ DB
-        stmt = (
-            select(Job)
-            .where(Job.id == job_id)
-            .options(
-                selectinload(Job.skills).selectinload(JobSkill.skill),
-                selectinload(Job.raw_job),
-            )
-        )
-        result = await session.execute(stmt)
-        job = result.scalars().first()
-
-        if not job:
-            raise ValueError(f"Không tìm thấy tin tuyển dụng với ID {job_id}")
-
-        # 1. Chuyển đổi sang Domain DTOs
-        cand_dto = cls.candidate_to_dto(candidate)
-        job_dto = cls.job_to_dto(job)
-
-        # 2. Chạy Pure Matching Engine
-        score_res = calculate_match_score(
-            candidate=cand_dto,
-            job=job_dto,
-        )
-
-
-        # 3. Sinh nhận xét / giải thích
-        explanation_text, raw_exp_payload = await explanation_service.generate_explanation(
-            cand_dto, job_dto, score_res
-        )
-
-        # 4. Tạo Snapshots
+    def _build_candidate_snapshot(cls, cand_dto: CandidateProfileDTO) -> dict:
         min_sal = cand_dto.preferences.get("minimum_salary") if cand_dto.preferences else None
         if isinstance(min_sal, dict):
             salary_curr = min_sal.get("currency") or cand_dto.preferences.get("currency", "VND")
@@ -243,7 +172,7 @@ class JobMatchService:
             salary_curr = cand_dto.preferences.get("currency", "VND") if cand_dto.preferences else "VND"
             min_sal_val = min_sal
 
-        cand_snapshot = CandidateSnapshot(
+        return CandidateSnapshot(
             skills=cand_dto.skills,
             target_roles=cand_dto.target_roles,
             target_locations=cand_dto.target_locations,
@@ -255,6 +184,26 @@ class JobMatchService:
             experience_count=len(cand_dto.experiences),
             project_count=len(cand_dto.projects),
         ).model_dump()
+
+    @classmethod
+    async def _build_match_record(
+        cls,
+        candidate_id: uuid.UUID,
+        cand_dto: CandidateProfileDTO,
+        cand_snapshot: dict,
+        job: Job,
+        *,
+        include_explanation: bool,
+    ) -> JobMatch:
+        job_dto = cls.job_to_dto(job)
+        score_res = calculate_match_score(candidate=cand_dto, job=job_dto)
+
+        explanation_text: Optional[str] = None
+        raw_exp_payload: Optional[dict] = None
+        if include_explanation:
+            explanation_text, raw_exp_payload = await explanation_service.generate_explanation(
+                cand_dto, job_dto, score_res
+            )
 
         job_snapshot = JobSnapshot(
             title=job_dto.title,
@@ -270,9 +219,8 @@ class JobMatchService:
             is_salary_negotiable=job_dto.is_salary_negotiable,
         ).model_dump()
 
-        # 5. Lưu vào Database
-        match_obj = JobMatch(
-            candidate_id=candidate.id,
+        return JobMatch(
+            candidate_id=candidate_id,
             job_id=job.id,
             score=score_res.score,
             eligibility=score_res.eligibility,
@@ -293,6 +241,63 @@ class JobMatchService:
             job_snapshot=job_snapshot,
         )
 
+    @classmethod
+    async def calculate_match_for_job(
+        cls,
+        session: AsyncSession,
+        job_id: uuid.UUID,
+        candidate_id: Optional[uuid.UUID] = None,
+        user_id: Optional[uuid.UUID] = None,
+        force_refresh: bool = False,
+    ) -> JobMatch:
+        """
+        Tính toán và lưu trữ kết quả phân tích match cho 1 tin tuyển dụng.
+        Nếu đã tồn tại và không yêu cầu force_refresh, trả về bản ghi cached
+        (và sinh giải thích on-demand nếu bản ghi batch chưa có explanation).
+        """
+        candidate = await cls.get_candidate_or_raise(session, candidate_id=candidate_id, user_id=user_id)
+
+        # Kiểm tra cache
+        existing: Optional[JobMatch] = None
+        if not force_refresh:
+            existing = await match_repository.get_match_by_job_id(
+                session, candidate.id, job_id
+            )
+            if existing and existing.explanation is not None:
+                return existing
+
+        # Lấy chi tiết Job từ DB
+        stmt = (
+            select(Job)
+            .where(Job.id == job_id)
+            .options(
+                selectinload(Job.skills).selectinload(JobSkill.skill),
+                selectinload(Job.raw_job),
+            )
+        )
+        result = await session.execute(stmt)
+        job = result.scalars().first()
+
+        if not job:
+            raise ValueError(f"Không tìm thấy tin tuyển dụng với ID {job_id}")
+
+        cand_dto = cls.candidate_to_dto(candidate)
+        if existing is not None:
+            job_dto = cls.job_to_dto(job)
+            score_res = calculate_match_score(candidate=cand_dto, job=job_dto)
+            explanation_text, raw_exp_payload = await explanation_service.generate_explanation(
+                cand_dto, job_dto, score_res
+            )
+            existing.explanation = explanation_text
+            existing.raw_explanation_payload = raw_exp_payload
+            await session.commit()
+            await session.refresh(existing)
+            return existing
+
+        cand_snapshot = cls._build_candidate_snapshot(cand_dto)
+        match_obj = await cls._build_match_record(
+            candidate.id, cand_dto, cand_snapshot, job, include_explanation=True
+        )
         return await match_repository.upsert_match(session, match_obj)
 
     @classmethod
@@ -301,27 +306,65 @@ class JobMatchService:
         session: AsyncSession,
         candidate_id: Optional[uuid.UUID] = None,
         user_id: Optional[uuid.UUID] = None,
+        batch_size: int = 50,
     ) -> int:
         """
-        Tính toán match hàng loạt cho tất cả các tin tuyển dụng đang ACTIVE.
+        Tính toán match hàng loạt cho tất cả các tin tuyển dụng đang ACTIVE theo từng lô.
+        - Bắt buộc có candidate_id hoặc user_id (không rơi về hồ sơ mặc định).
+        - Nạp trước Candidate 1 lần và nạp Jobs theo batch với selectinload (loại bỏ N+1).
+        - Không gọi LLM explanation trong vòng lặp batch (sinh on-demand khi mở chi tiết).
         """
+        if candidate_id is None and user_id is None:
+            raise ValueError("Cần chỉ định user_id hoặc candidate_id khi chạy tính toán hàng loạt.")
+
         candidate = await cls.get_candidate_or_raise(session, candidate_id=candidate_id, user_id=user_id)
+        cand_dto = cls.candidate_to_dto(candidate)
+        cand_snapshot = cls._build_candidate_snapshot(cand_dto)
 
-        stmt = select(Job.id).where(Job.status == JobStatusEnum.ACTIVE)
-        result = await session.execute(stmt)
-        job_ids = result.scalars().all()
+        total_processed = 0
+        offset = 0
 
-        count = 0
-        for j_id in job_ids:
-            try:
-                await cls.calculate_match_for_job(
-                    session, j_id, candidate_id=candidate.id, force_refresh=True
+        while True:
+            stmt = (
+                select(Job)
+                .where(Job.status == JobStatusEnum.ACTIVE)
+                .options(
+                    selectinload(Job.skills).selectinload(JobSkill.skill),
+                    selectinload(Job.raw_job),
                 )
-                count += 1
-            except Exception as e:
-                logger.error(f"Error calculating match for job {j_id}: {e}")
+                .order_by(Job.id.asc())
+                .offset(offset)
+                .limit(batch_size)
+            )
+            result = await session.execute(stmt)
+            jobs_batch = result.scalars().all()
+            if not jobs_batch:
+                break
 
-        return count
+            match_records: List[JobMatch] = []
+            for job in jobs_batch:
+                try:
+                    record = await cls._build_match_record(
+                        candidate.id,
+                        cand_dto,
+                        cand_snapshot,
+                        job,
+                        include_explanation=False,
+                    )
+                    match_records.append(record)
+                except Exception as e:
+                    logger.error(f"Error calculating match for job {job.id}: {e}")
+
+            if match_records:
+                total_processed += await match_repository.bulk_upsert_matches(
+                    session, match_records
+                )
+
+            if len(jobs_batch) < batch_size:
+                break
+            offset += batch_size
+
+        return total_processed
 
     @classmethod
     async def get_top_recommendations(

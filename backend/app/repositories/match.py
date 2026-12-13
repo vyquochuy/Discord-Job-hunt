@@ -1,5 +1,6 @@
 import uuid
 from typing import List, Optional, Tuple
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -69,6 +70,57 @@ class MatchRepository:
         await session.commit()
         await session.refresh(target)
         return target
+
+    @classmethod
+    async def bulk_upsert_matches(
+        cls, session: AsyncSession, matches: List[JobMatch]
+    ) -> int:
+        """
+        Lưu hoặc cập nhật hàng loạt kết quả match cho 1 candidate trong 1 transaction/lô.
+        Giảm N+1 queries xuống 1 SELECT + 1 COMMIT cho mỗi batch.
+        """
+        if not matches:
+            return 0
+
+        candidate_id = matches[0].candidate_id
+        job_ids = [m.job_id for m in matches]
+        stmt = select(JobMatch).where(
+            JobMatch.candidate_id == candidate_id,
+            JobMatch.job_id.in_(job_ids),
+        )
+        res = await session.execute(stmt)
+        existing_by_job = {m.job_id: m for m in res.scalars().all()}
+
+        update_fields = (
+            "score",
+            "eligibility",
+            "eligibility_reasons",
+            "recommendation",
+            "is_passed_hard_filters",
+            "hard_filter_results",
+            "matched_skills",
+            "missing_required_skills",
+            "missing_preferred_skills",
+            "signals",
+            "warnings",
+            "explanation",
+            "raw_explanation_payload",
+            "scoring_version",
+            "taxonomy_version",
+            "candidate_snapshot",
+            "job_snapshot",
+        )
+
+        for match_data in matches:
+            existing = existing_by_job.get(match_data.job_id)
+            if existing:
+                for field in update_fields:
+                    setattr(existing, field, getattr(match_data, field))
+            else:
+                session.add(match_data)
+
+        await session.commit()
+        return len(matches)
 
     @staticmethod
     async def list_matches(

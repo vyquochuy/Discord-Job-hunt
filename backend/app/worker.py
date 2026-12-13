@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import logging
 import sys
+
 import redis.asyncio as aioredis
 
 from app.core.config import settings
@@ -11,11 +12,13 @@ from app.services.collectors.growupwork_adapter import GrowUpWorkJobCollector
 from app.services.collectors.itnavi_adapter import ITNaviJobCollector
 from app.services.collectors.itviec_adapter import ITViecJobCollector
 from app.services.collectors.remotive_adapter import RemotiveJobCollector
-from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.saramin_adapter import SaraminJobCollector
+from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.upwork_adapter import UpworkJobCollector
 from app.services.collectors.vietnamworks_adapter import VietnamWorksJobCollector
+from app.services.daily_runner import daily_batch_runner
 from app.services.ingestion_pipeline import ingestion_pipeline
+from app.services.matching.match_queue import MATCH_QUEUE_KEY, process_batch_match_payload
 from app.services.normalization.skill_normalizer import skill_normalizer
 
 logging.basicConfig(
@@ -66,7 +69,30 @@ async def run_collection_cycle(limit: int = 15):
     logger.info("Job Collection Cycle Completed successfully.")
 
 
-from app.services.daily_runner import daily_batch_runner
+async def run_match_queue_consumer() -> None:
+    """Consume batch match tasks from Redis queue concurrently with scheduled scraping."""
+    while True:
+        client = None
+        try:
+            client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+            await client.ping()
+            logger.info("Match queue consumer listening on Redis key '%s'.", MATCH_QUEUE_KEY)
+            while True:
+                item = await client.blpop(MATCH_QUEUE_KEY, timeout=5)
+                if item:
+                    _, payload_json = item
+                    await process_batch_match_payload(payload_json, redis_client=client)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Match queue consumer lost Redis connection (%s); retrying in 5s...", exc)
+            await asyncio.sleep(5)
+        finally:
+            if client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
 
 
 async def main(run_once: bool = False, daily_batch: bool = False, interval_seconds: int = 3600):
@@ -94,15 +120,17 @@ async def main(run_once: bool = False, daily_batch: bool = False, interval_secon
 
     logger.info(f"Worker is active. Job Collection scheduled every {interval_seconds} seconds.")
 
-    # Vòng lặp định kỳ thu thập tin tuyển dụng
-    while True:
-        try:
-            await run_collection_cycle(limit=20)
-        except Exception as e:
-            logger.error(f"Error in background worker collection loop: {e}", exc_info=True)
+    async def _collection_loop() -> None:
+        while True:
+            try:
+                await run_collection_cycle(limit=20)
+            except Exception as e:
+                logger.error(f"Error in background worker collection loop: {e}", exc_info=True)
 
-        logger.info(f"Sleeping for {interval_seconds} seconds until next cycle...")
-        await asyncio.sleep(interval_seconds)
+            logger.info(f"Sleeping for {interval_seconds} seconds until next cycle...")
+            await asyncio.sleep(interval_seconds)
+
+    await asyncio.gather(_collection_loop(), run_match_queue_consumer())
 
 
 if __name__ == "__main__":

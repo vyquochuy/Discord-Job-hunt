@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Any, List, Optional
+
 from pydantic import BaseModel, ConfigDict
 
 from app.models.job import JobLevelEnum, WorkModeEnum
@@ -96,6 +97,8 @@ class MatchCalculateRequest(BaseModel):
 
 
 class BatchCalculateResponse(BaseModel):
+    task_id: str
     status: str = "queued"
-    total_jobs: int
+    total_jobs: int = 0
     message: str
+    error: Optional[str] = None

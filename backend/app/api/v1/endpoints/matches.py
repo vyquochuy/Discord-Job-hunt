@@ -1,10 +1,11 @@
 import uuid
 from typing import List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.database import get_db
-from app.core.security import get_authenticated_user_or_internal, verify_admin_access
+from app.core.security import get_authenticated_user_or_internal
 from app.models.user import User
 from app.schemas.match import (
     BatchCalculateResponse,
@@ -13,6 +14,7 @@ from app.schemas.match import (
     MatchListResponse,
     TopRecommendationItem,
 )
+from app.services.matching.match_queue import enqueue_batch_match, get_batch_task_status
 from app.services.matching.match_service import job_match_service
 from app.services.matching.models import Eligibility, RecommendationCategory
 
@@ -49,7 +51,7 @@ async def list_matches(
             page_size=page_size,
         )
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
 
 @router.get("/recommendations/top", response_model=List[TopRecommendationItem])
@@ -95,7 +97,46 @@ async def get_top_recommendations(
 
         return results
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+
+
+@router.get("/calculate-all/{task_id}", response_model=BatchCalculateResponse)
+async def get_calculate_all_status(
+    task_id: str,
+    current_user: User = Depends(get_authenticated_user_or_internal),
+):
+    """Kiểm tra trạng thái tác vụ tính toán độ phù hợp hàng loạt theo task_id."""
+    task_data = await get_batch_task_status(task_id)
+    if not task_data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy tác vụ với task_id '{task_id}'.",
+        )
+
+    if not current_user.is_superuser and task_data.get("user_id") != str(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không có quyền xem trạng thái tác vụ của người dùng khác.",
+        )
+
+    status_val = task_data.get("status", "queued")
+    total_jobs = int(task_data.get("total_jobs") or 0)
+    if status_val == "completed":
+        message = f"Đã hoàn thành tính toán độ phù hợp cho {total_jobs} tin tuyển dụng."
+    elif status_val == "failed":
+        message = "Tác vụ tính toán độ phù hợp thất bại."
+    elif status_val == "processing":
+        message = "Đang tính toán độ phù hợp cho các tin tuyển dụng..."
+    else:
+        message = "Tác vụ đang nằm trong hàng đợi xử lý."
+
+    return BatchCalculateResponse(
+        task_id=task_id,
+        status=status_val,
+        total_jobs=total_jobs,
+        message=message,
+        error=task_data.get("error"),
+    )
 
 
 @router.get("/{job_id}", response_model=JobMatchDetailResponse)
@@ -115,7 +156,7 @@ async def get_job_match(
         )
         return JobMatchDetailResponse.model_validate(match_obj)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.post("/calculate/{job_id}", response_model=JobMatchDetailResponse)
@@ -134,23 +175,59 @@ async def calculate_match(
         )
         return JobMatchDetailResponse.model_validate(match_obj)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
-@router.post("/calculate-all", response_model=BatchCalculateResponse)
+@router.post(
+    "/calculate-all",
+    response_model=BatchCalculateResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def calculate_all_matches(
+    candidate_id: Optional[uuid.UUID] = Query(
+        None, description="Chỉ định candidate_id tường minh (chỉ dành cho admin)"
+    ),
     db: AsyncSession = Depends(get_db),
-    _auth: bool = Depends(verify_admin_access),
+    current_user: User = Depends(get_authenticated_user_or_internal),
 ):
     """
-    Kích hoạt tính toán lại độ phù hợp cho toàn bộ các tin tuyển dụng đang ACTIVE (Yêu cầu quyền Quản trị).
+    Đẩy tác vụ tính toán độ phù hợp cho toàn bộ các tin tuyển dụng đang ACTIVE vào hàng đợi nền.
+    Bắt buộc gắn với user_id của current_user (hoặc candidate_id tường minh nếu là admin).
     """
+    if candidate_id is not None and not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ quản trị viên mới có quyền chỉ định candidate_id.",
+        )
+
     try:
-        total = await job_match_service.batch_calculate_all(db)
+        if candidate_id is not None:
+            candidate = await job_match_service.get_candidate_or_raise(db, candidate_id=candidate_id)
+            target_user_id = candidate.user_id or current_user.id
+        else:
+            candidate = await job_match_service.get_candidate_or_raise(db, user_id=current_user.id)
+            target_user_id = current_user.id
+
+        bind = db.get_bind()
+        session_factory = (
+            async_sessionmaker(
+                bind=AsyncEngine(bind),
+                class_=AsyncSession,
+                expire_on_commit=False,
+            )
+            if bind is not None
+            else None
+        )
+        task_id = await enqueue_batch_match(
+            candidate_id=candidate.id,
+            user_id=target_user_id,
+            session_factory=session_factory,
+        )
         return BatchCalculateResponse(
-            status="completed",
-            total_jobs=total,
-            message=f"Đã hoàn thành tính toán độ phù hợp cho {total} tin tuyển dụng.",
+            task_id=task_id,
+            status="queued",
+            total_jobs=0,
+            message="Đã đưa tác vụ tính toán độ phù hợp vào hàng đợi xử lý nền.",
         )
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e

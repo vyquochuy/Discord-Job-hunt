@@ -1,12 +1,15 @@
 import logging
+import re
 import uuid
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import SkillCategoryEnum
 from app.repositories.skill import SkillRepository
 from app.schemas.job import DesiredJobSkill
-from app.services.normalization.skill_normalizer import SkillNormalizer, skill_normalizer as default_normalizer
+from app.services.normalization.skill_normalizer import SkillNormalizer
+from app.services.normalization.skill_normalizer import skill_normalizer as default_normalizer
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +19,24 @@ class SkillService:
     Domain Service quản lý nghiệp vụ chuẩn hóa, gộp (merge) và đối soát kỹ năng của Job,
     độc lập hoàn toàn khỏi SQLAlchemy ORM model JobSkill.
     """
+
+    NOISE_PATTERNS = (
+        r"kinh nghi[ệe]m",
+        r"\+\d+",
+        r"soft\.\.\.",
+        r"đ[ạa]i h[ọo]c",
+        r"tr[ởo] l[êe]n",
+        r"software engineer",
+        r"it - ph",
+    )
+
+    @classmethod
+    def is_noise_skill(cls, raw_name: str) -> bool:
+        """Lọc chuỗi rác HTML hoặc mô tả dài bị scraper trích nhầm thành skill."""
+        cleaned = raw_name.strip()
+        if not cleaned or len(cleaned) > 35:
+            return True
+        return any(re.search(pat, cleaned, re.IGNORECASE) for pat in cls.NOISE_PATTERNS)
 
     def __init__(
         self,
@@ -59,6 +80,8 @@ class SkillService:
             source: str = def_source
 
             if isinstance(item, str):
+                if self.is_noise_skill(item):
+                    return
                 norm_c, norm_cat = self.normalizer.normalize_skill(item)
                 if norm_c:
                     canonical = norm_c
