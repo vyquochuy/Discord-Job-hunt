@@ -54,13 +54,20 @@ export function formatDate(dateString?: string | null): string {
   }
 }
 
-export function getCompanyMonogram(name?: string | null): string {
+export function getCompanyInitials(name?: string | null): string {
   if (!name || typeof name !== 'string') return 'JH';
-  const parts = name.trim().split(/\s+/);
+  const cleaned = name
+    .replace(/Công ty TNHH|Công ty Cổ phần|Cty|TNHH|CP/gi, '')
+    .replace(/[()&\-_]/g, ' ')
+    .trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
-  return name.slice(0, 2).toUpperCase();
+  if (parts.length === 1 && parts[0].length >= 2) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'JH';
 }
 
 export function getSourceBadgeInfo(source?: string | null): { label: string; colorClass: string } {
@@ -127,3 +134,5 @@ export function convertMarkdownToCleanEmail(
   const body = bodyLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return { subject, body };
 }
+
+export const getCompanyMonogram = getCompanyInitials;

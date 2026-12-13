@@ -37,6 +37,7 @@ export interface Job {
   description?: string;
   description_snippet?: string | null;
   description_raw?: string;
+  skills?: JobSkill[];
 }
 
 export interface JobDetail extends Job {

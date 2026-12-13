@@ -14,6 +14,68 @@ export type AuthExpiredListener = () => void;
 export type BackendWakingListener = (detail: { attempt: number; maxAttempts: number; status?: number }) => void;
 export type BackendReadyListener = () => void;
 
+function formatFastApiDetail(rawDetail: unknown): string | null {
+  if (typeof rawDetail === 'string' && rawDetail.trim()) {
+    return rawDetail.trim();
+  }
+  if (Array.isArray(rawDetail) && rawDetail.length > 0) {
+    const parts = rawDetail
+      .map((item: unknown) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as { loc?: unknown[]; msg?: string };
+          const field = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
+          if (obj.msg) {
+            return field ? `${String(field)}: ${obj.msg}` : obj.msg;
+          }
+          if (obj && typeof (item as { message?: unknown }).message === 'string') {
+            return (item as { message: string }).message;
+          }
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join('; ');
+  }
+  if (rawDetail && typeof rawDetail === 'object') {
+    const nested = rawDetail as { message?: unknown; detail?: unknown; error?: unknown };
+    if (typeof nested.message === 'string' && nested.message.trim()) return nested.message.trim();
+    if (typeof nested.detail === 'string' && nested.detail.trim()) return nested.detail.trim();
+    if (typeof nested.error === 'string' && nested.error.trim()) return nested.error.trim();
+  }
+  return null;
+}
+
+export function extractErrorMessage(
+  err: unknown,
+  fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.'
+): string {
+  if (!err) return fallback;
+  if (typeof err === 'string') {
+    const trimmed = err.trim();
+    return trimmed && trimmed !== '[object Object]' ? trimmed : fallback;
+  }
+  if (err instanceof Error) {
+    const msg = (err.message || '').trim();
+    if (msg && msg !== '[object Object]') return msg;
+    const extra = err as Error & { detail?: unknown };
+    const fromDetail = formatFastApiDetail(extra.detail);
+    return fromDetail || fallback;
+  }
+  if (typeof err === 'object') {
+    const obj = err as { detail?: unknown; message?: unknown; error?: unknown };
+    const fromDetail = formatFastApiDetail(obj.detail);
+    if (fromDetail) return fromDetail;
+    if (typeof obj.message === 'string' && obj.message.trim() && obj.message !== '[object Object]') {
+      return obj.message.trim();
+    }
+    if (typeof obj.error === 'string' && obj.error.trim()) {
+      return obj.error.trim();
+    }
+  }
+  return fallback;
+}
+
 export class ApiClient {
   private baseUrl: string;
   private token: string | null = null;
@@ -242,7 +304,7 @@ export class ApiClient {
         throw abortErr;
       }
       if (didTimeout) {
-        const timeoutErr = new Error('Yêu cầu hết thời gian chờ (Backend cold start / Network timeout).');
+        const timeoutErr = new Error('Yêu cầu hết thời gian chờ. Vui lòng thử lại sau giây lát.');
         timeoutErr.name = 'TimeoutError';
         throw timeoutErr;
       }
@@ -288,7 +350,9 @@ export class ApiClient {
               await this.refreshAuthToken();
               return await this.request<T>(endpoint, options, true);
             } catch (_) {
-              // Refresh failed
+              const expiredErr = new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.') as Error & { status: number };
+              expiredErr.status = 401;
+              throw expiredErr;
             }
           } else {
             if (this.token || this.refreshToken) {
@@ -299,6 +363,11 @@ export class ApiClient {
                 localStorage.removeItem('jh_refresh_token');
               }
               this.notifyAuthExpired();
+            }
+            if (!isAuthEndpoint) {
+              const unauthErr = new Error('Phiên đăng nhập không hợp lệ hoặc đã hết hạn.') as Error & { status: number };
+              unauthErr.status = 401;
+              throw unauthErr;
             }
           }
         }
@@ -320,7 +389,7 @@ export class ApiClient {
           const isLocal = isLocalDevEnvironment();
           const msg = isLocal
             ? `Máy chủ Backend phản hồi lỗi ${response.status}. Vui lòng kiểm tra lại dịch vụ Backend local.`
-            : 'Máy chủ Backend đang khởi động lại (Render cold start). Vui lòng đợi trong giây lát và thử lại.';
+            : 'Máy chủ đang khởi động lại. Vui lòng đợi trong giây lát và thử lại.';
           const err = new Error(msg);
           throw err;
         }
@@ -329,24 +398,8 @@ export class ApiClient {
           let errorMsg = `HTTP Error ${response.status}`;
           try {
             const errData = await response.json();
-            const rawDetail = errData.detail ?? errData.message;
-            if (typeof rawDetail === 'string' && rawDetail.trim()) {
-              errorMsg = rawDetail;
-            } else if (Array.isArray(rawDetail) && rawDetail.length > 0) {
-              errorMsg = rawDetail
-                .map((item: unknown) => {
-                  if (typeof item === 'string') return item;
-                  if (item && typeof item === 'object') {
-                    const obj = item as { loc?: unknown[]; msg?: string };
-                    const field = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
-                    return obj.msg ? (field ? `${String(field)}: ${obj.msg}` : obj.msg) : JSON.stringify(item);
-                  }
-                  return String(item);
-                })
-                .join('; ');
-            } else if (rawDetail && typeof rawDetail === 'object') {
-              errorMsg = JSON.stringify(rawDetail);
-            }
+            const parsed = formatFastApiDetail(errData.detail ?? errData.message ?? errData);
+            if (parsed) errorMsg = parsed;
           } catch (_) {}
           const appErr = new Error(errorMsg) as Error & { status: number };
           appErr.status = response.status;
@@ -404,7 +457,7 @@ export class ApiClient {
           } else {
             friendlyMsg = isLocal
               ? 'Không thể kết nối đến máy chủ Backend local (http://localhost:8000). Vui lòng kiểm tra xem Backend FastAPI / Docker đã chạy chưa.'
-              : 'Máy chủ Backend đang khởi động lại (Render cold start). Vui lòng đợi trong giây lát và thử lại.';
+              : 'Máy chủ đang khởi động lại. Vui lòng đợi trong giây lát và thử lại.';
           }
           throw new Error(friendlyMsg);
         }
@@ -418,6 +471,48 @@ export class ApiClient {
 
   get<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
     return this.request<T>(endpoint, { ...options, method: 'GET' });
+  }
+
+  /**
+   * Tải dữ liệu nhị phân (PDF, tệp đính kèm) bằng Authorization header.
+   * Không bao giờ đặt JWT trong query string; caller nhận Blob để tự tạo
+   * object URL ngắn hạn (URL.createObjectURL) khi cần xem trước hoặc tải xuống.
+   */
+  async getBlob(endpoint: string, options: RequestOptions = {}, isAuthRetry = false): Promise<Blob> {
+    const url =
+      endpoint.startsWith('http://') || endpoint.startsWith('https://')
+        ? endpoint
+        : `${this.baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+
+    const headers = this.getHeaders(options.headers);
+    delete headers['Content-Type'];
+
+    const response = await this.executeFetch(
+      url,
+      { ...options, method: 'GET' },
+      headers,
+      options.timeout !== undefined ? options.timeout : 60000
+    );
+
+    if (response.status === 401 && !isAuthRetry && this.refreshToken) {
+      await this.refreshAuthToken();
+      return this.getBlob(endpoint, options, true);
+    }
+
+    if (!response.ok) {
+      let message = `HTTP Error ${response.status}`;
+      try {
+        const data = await response.json();
+        if (typeof data?.detail === 'string' && data.detail.trim()) {
+          message = data.detail;
+        }
+      } catch (_) {}
+      const err = new Error(message) as Error & { status: number };
+      err.status = response.status;
+      throw err;
+    }
+
+    return response.blob();
   }
 
   post<T = unknown>(endpoint: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
