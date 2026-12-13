@@ -2,10 +2,10 @@ import enum
 import uuid
 from datetime import datetime, timezone
 from typing import Any, List, Optional
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.job import JobLevelEnum, WorkModeEnum
-
 
 # ==============================================================================
 # Filter & Eligibility Enums

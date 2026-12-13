@@ -2,6 +2,7 @@ import abc
 import hashlib
 import json
 from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 from app.schemas.job import JobExtractedData

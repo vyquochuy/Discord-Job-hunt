@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional
+
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,11 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.job import (
     Job,
-    JobSkill,
     JobStatusEnum,
     RawJob,
     RawJobStatusEnum,
-    Skill,
 )
 from app.services.ai.embedding_service import embedding_service
 from app.services.ai.llm_extractor import llm_extractor

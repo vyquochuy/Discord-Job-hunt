@@ -1,7 +1,8 @@
 import logging
 import uuid
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -104,9 +105,9 @@ class ResumeTailorService:
         )
 
         # 5. Xây dựng Chiến lược & Evidence Bundle
-        from app.services.tailoring.resume_intelligence import resume_intelligence
-        from app.services.tailoring.gemini_resume_writer import resume_semantic_writer
         from app.services.tailoring.evidence_validator import unit_regeneration_orchestrator
+        from app.services.tailoring.gemini_resume_writer import resume_semantic_writer
+        from app.services.tailoring.resume_intelligence import resume_intelligence
 
         logger.info("Building strategic positioning & Evidence Bundle with Resume Intelligence Engine...")
         evidence_bundle = resume_intelligence.build_evidence_bundle(

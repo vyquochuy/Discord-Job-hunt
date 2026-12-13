@@ -86,6 +86,12 @@ class LaTeXCompiler:
             except Exception as e:
                 return False, None, f"Cannot remove stale PDF before recompiling: {e}"
 
+        # 0. Chặn các lệnh nguy hiểm trong TeX (LaTeX injection / RCE)
+        dangerous = ["\\input", "\\include", "\\write18", "\\openin", "\\openout", "\\immediate", "\\special"]
+        for cmd in dangerous:
+            if cmd in tex_content:
+                return False, None, f"Blocked dangerous LaTeX command: {cmd}"
+
         # 2. Ghi nội dung TeX ra đĩa
         tex_path.write_text(tex_content, encoding="utf-8")
         logger.info(f"Wrote LaTeX source to {tex_path}")
@@ -112,7 +118,7 @@ class LaTeXCompiler:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     cwd=str(storage_dir),
-                    timeout=30.0,
+                    timeout=15.0,
                 )
 
             result = await asyncio.to_thread(_run_pdflatex)
@@ -156,7 +162,7 @@ class LaTeXCompiler:
 
         except (asyncio.TimeoutError, subprocess.TimeoutExpired):
             pdf_path.unlink(missing_ok=True)
-            return False, None, "LaTeX compilation timed out after 30 seconds"
+            return False, None, "LaTeX compilation timed out after 15 seconds"
         except Exception as e:
             pdf_path.unlink(missing_ok=True)
             logger.error(f"Unexpected error compiling LaTeX: {e}", exc_info=True)

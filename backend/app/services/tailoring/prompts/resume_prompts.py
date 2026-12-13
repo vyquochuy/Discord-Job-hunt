@@ -1,7 +1,7 @@
 import json
 from typing import Any, List
-from app.schemas.tailoring_ir import EvidenceBundle, ValidationViolation
 
+from app.schemas.tailoring_ir import EvidenceBundle, ValidationViolation
 
 # ============================================================================
 # Prompt Architecture for Gemini Semantic Resume Writer

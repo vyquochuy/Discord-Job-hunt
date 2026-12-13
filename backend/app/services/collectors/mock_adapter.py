@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import List
+
 from app.models.job import JobLevelEnum, WorkModeEnum
 from app.schemas.job import JobExtractedData
 from app.services.collectors.base import BaseJobCollector, RawJobData

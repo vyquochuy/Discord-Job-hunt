@@ -3,6 +3,7 @@ import logging
 import os
 import re
 from typing import Any, Dict, List, Optional
+
 import httpx
 from pydantic import BaseModel, Field
 
@@ -417,7 +418,7 @@ class AIResumeExtractor:
         if proj_match:
             proj_block = proj_match.group(0)
             # Tìm các mục con theo gạch đầu dòng hoặc tiêu đề dự án
-            proj_lines = [l for l in proj_block.splitlines() if l.strip() and not re.match(r"^(Projects|Dự án|Personal Projects):?$", l.strip(), re.I)]
+            proj_lines = [line for line in proj_block.splitlines() if line.strip() and not re.match(r"^(Projects|Dự án|Personal Projects):?$", line.strip(), re.I)]
             current_proj = None
             for pl in proj_lines:
                 if re.match(r"^[-*•]\s*", pl):

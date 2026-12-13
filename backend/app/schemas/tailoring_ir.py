@@ -2,6 +2,8 @@ import enum
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field
+
 
 class SkillRequirementType(str, enum.Enum):
     """Phân loại mức độ ưu tiên của kỹ năng theo yêu cầu JD."""
@@ -336,7 +338,6 @@ class EvidenceBundle:
 # ----------------------------------------------------------------------------
 # Pydantic Schemas for Structured Gemini Output with Granular Claims
 # ----------------------------------------------------------------------------
-from pydantic import BaseModel, Field
 
 
 class GeneratedClaimFragment(BaseModel):

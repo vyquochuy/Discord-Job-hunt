@@ -1,8 +1,9 @@
-from app.services.analytics.filters import market_source_predicate
-from app.services.analytics.stats import native_midpoint
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.models.job import Job, JobSkill, JobStatusEnum, RawJob, Skill
+from app.services.analytics.filters import market_source_predicate
+from app.services.analytics.stats import native_midpoint
 
 
 async def get_market_analytics(db: AsyncSession) -> dict:

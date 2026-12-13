@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, TYPE_CHECKING
-from sqlalchemy import Boolean, DateTime, String, func, Uuid
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import Boolean, DateTime, String, Uuid, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 

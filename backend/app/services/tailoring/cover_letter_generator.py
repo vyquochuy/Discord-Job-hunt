@@ -2,6 +2,7 @@ import logging
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 from app.models.candidate import Candidate
@@ -304,7 +305,9 @@ class CoverLetterGenerator:
         Tuân thủ nghiêm ngặt Zero-Hallucination và Anti-Cliché.
         """
         import json
+
         import httpx
+
         from app.core.config import settings
 
         api_key = settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY

@@ -1,6 +1,7 @@
 import hashlib
 import re
 from typing import Optional, Tuple
+
 from app.models.job import JobLevelEnum, WorkModeEnum
 
 

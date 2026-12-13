@@ -2,6 +2,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
+
 from pydantic import BaseModel, Field
 
 from app.models.job import JobLevelEnum, WorkModeEnum
@@ -213,7 +214,7 @@ class HeuristicJobExtractor:
             return job_normalizer.normalize_title(initial_title), 0.95, "initial_metadata"
 
         # Kiểm tra qua các dòng đầu tiên (tối đa 6 dòng đầu)
-        for i, line in enumerate(lines[:6]):
+        for _i, line in enumerate(lines[:6]):
             # Kiểm tra patterns prefix
             for pat in self.TITLE_PREFIX_PATTERNS:
                 m = pat.search(line)

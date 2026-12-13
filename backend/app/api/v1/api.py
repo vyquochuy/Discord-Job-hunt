@@ -1,10 +1,11 @@
 from fastapi import APIRouter
+
 from app.api.v1.endpoints import (
     applications,
     auth,
     jobs,
-    matches,
     market,
+    matches,
     profile,
     resumes,
     system,

@@ -2,6 +2,7 @@ import json
 import logging
 import re
 from typing import Optional
+
 from openai import AsyncOpenAI
 
 from app.core.config import settings

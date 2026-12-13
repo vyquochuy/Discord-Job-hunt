@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Pattern, Tuple
 
-
 # ---------------------------------------------------------------------------
 # Job category (derived from normalized_title)
 # ---------------------------------------------------------------------------

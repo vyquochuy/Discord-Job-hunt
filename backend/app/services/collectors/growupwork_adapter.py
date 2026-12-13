@@ -1,9 +1,10 @@
 import asyncio
 import json
-import unicodedata
 import logging
 import re
+import unicodedata
 from typing import List
+
 import httpx
 from bs4 import BeautifulSoup
 

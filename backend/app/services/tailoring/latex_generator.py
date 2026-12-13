@@ -22,28 +22,22 @@ class LaTeXGenerator:
         if not text:
             return ""
 
-        # Nếu đã có cú pháp lệnh TeX đặc biệt (vd \textbf{} hoặc \href{}), không escape toàn bộ mà chỉ escape nội dung thuần
-        # Tạm thời escape các ký tự cơ bản trong text thuần
         replacements = [
             ("\\", r"\textbackslash{}"),
-            ("&", r"\&"),
-            ("%", r"\%"),
-            ("$", r"\$"),
-            ("#", r"\#"),
-            ("_", r"\_"),
             ("{", r"\{"),
             ("}", r"\}"),
+            ("$", r"\$"),
+            ("%", r"\%"),
+            ("#", r"\#"),
+            ("_", r"\_"),
+            ("&", r"\&"),
             ("~", r"\textasciitilde{}"),
             ("^", r"\textasciicircum{}"),
         ]
 
         escaped = text
         for char, repl in replacements:
-            # Nếu ký tự chưa được escape
-            if char in ("\\", "{", "}"):
-                continue  # Giữ cho các lệnh cấu trúc
             escaped = escaped.replace(char, repl)
-
         return escaped
 
     @classmethod

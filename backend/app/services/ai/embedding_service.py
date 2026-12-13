@@ -1,6 +1,8 @@
 import logging
 from typing import List, Optional
+
 from openai import AsyncOpenAI
+
 from app.core.config import settings
 
 logger = logging.getLogger("embedding_service")

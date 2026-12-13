@@ -3,9 +3,10 @@ import json
 import logging
 import re
 import socket
-from urllib.parse import urlparse
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlparse
+
 import httpx
 from bs4 import BeautifulSoup
 
@@ -407,6 +408,11 @@ class URLFetcher:
             logger.warning(f"Failed to fetch VietnamWorks job via search API: {e}")
         return None
 
+
+
+def validate_external_url(url: str) -> Tuple[bool, Optional[str]]:
+    """Helper kiểm tra URL an toàn trước khi fetch (SSRF protection)."""
+    return is_safe_public_url(url)
 
 
 url_fetcher = URLFetcher()

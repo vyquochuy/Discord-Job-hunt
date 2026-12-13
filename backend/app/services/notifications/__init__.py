@@ -1,9 +1,9 @@
 from app.services.notifications.notification_service import (
-    NotificationProvider,
-    DiscordNotificationProvider,
     ConsoleNotificationProvider,
-    NotificationService,
+    DiscordNotificationProvider,
     NotificationPayload,
+    NotificationProvider,
+    NotificationService,
     notification_service,
 )
 

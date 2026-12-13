@@ -1,16 +1,16 @@
 import uuid
 from datetime import datetime
 from typing import Any, List, Optional
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.job import (
-    WorkModeEnum,
     JobLevelEnum,
     JobStatusEnum,
     RawJobStatusEnum,
     SkillCategoryEnum,
+    WorkModeEnum,
 )
-
 
 # ==============================================================================
 # Raw Job Schemas (Source of Truth)

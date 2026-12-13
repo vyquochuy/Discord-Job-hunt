@@ -1,10 +1,10 @@
-from app.services.extraction.url_fetcher import FetchedDocument, url_fetcher
+from app.services.extraction.extraction_pipeline import extraction_pipeline
 from app.services.extraction.heuristic_extractor import (
-    FieldConfidence,
     ExtractionResult,
+    FieldConfidence,
     heuristic_extractor,
 )
-from app.services.extraction.extraction_pipeline import extraction_pipeline
+from app.services.extraction.url_fetcher import FetchedDocument, url_fetcher
 
 __all__ = [
     "FetchedDocument",

@@ -346,7 +346,7 @@ class ClaimLevelValidator:
                 locked_units["tailored_skills"] = draft.tailored_skills
 
         # 2. Check Projects & Bullets
-        for p_idx, proj in enumerate(draft.projects):
+        for _p_idx, proj in enumerate(draft.projects):
             p_name = proj.source_project_name
             for b_idx, bullet in enumerate(proj.bullets):
                 unit_id = f"project.{p_name}.bullet_{b_idx+1}"
@@ -485,12 +485,12 @@ class UnitRegenerationOrchestrator:
                 current_draft.professional_summary = fallback_draft.professional_summary
 
             # Thay thế từng bullet nếu vẫn lỗi
-            for proj_idx, proj in enumerate(current_draft.projects):
+            for _proj_idx, proj in enumerate(current_draft.projects):
                 p_name = proj.source_project_name
                 fb_proj = next((fp for fp in fallback_draft.projects if fp.source_project_name == p_name), None)
                 
                 final_bullets: List[GeneratedBullet] = []
-                for b_idx, bullet in enumerate(proj.bullets):
+                for b_idx, _bullet in enumerate(proj.bullets):
                     unit_id = f"project.{p_name}.bullet_{b_idx+1}"
                     if unit_id in report.locked_units:
                         final_bullets.append(report.locked_units[unit_id])

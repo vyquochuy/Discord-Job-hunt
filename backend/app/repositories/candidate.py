@@ -1,15 +1,16 @@
 import uuid
 from typing import Any, Dict, List, Optional
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.candidate import (
     Candidate,
-    CandidateSkill,
+    CandidateCertification,
     CandidateExperience,
     CandidateProject,
-    CandidateCertification,
+    CandidateSkill,
 )
 from app.schemas.candidate import CandidateUpdate
 

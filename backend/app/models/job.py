@@ -1,9 +1,11 @@
 import enum
 import uuid
 from datetime import datetime
-from typing import Any, List, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, List, Optional
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Enum,
@@ -12,12 +14,10 @@ from sqlalchemy import (
     Index,
     String,
     Text,
-    func,
-    JSON,
     Uuid,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from pgvector.sqlalchemy import Vector
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base

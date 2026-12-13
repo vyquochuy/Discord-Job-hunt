@@ -1,7 +1,6 @@
 import re
 from typing import Dict, List, Set, Tuple
 
-
 # ============================================================================
 # Canonical Technology & Concept Alias Registry
 # ============================================================================

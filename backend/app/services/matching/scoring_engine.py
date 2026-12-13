@@ -19,7 +19,6 @@ from app.services.matching.models import (
     MatchSignal,
     SkillMatchResult,
 )
-
 from app.services.matching.requirement_matcher import requirement_matcher
 from app.services.matching.semantic_matcher import compute_project_relevance
 from app.services.matching.skill_matcher import match_skills_deterministic

@@ -1,6 +1,7 @@
 import logging
 import uuid
 from typing import List
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,13 +64,13 @@ async def submit_job_application(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
-        )
-    except Exception:
+        ) from e
+    except Exception as exc:
         logger.exception("Application submission failed for job_id=%s", job_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal server error occurred while submitting application.",
-        )
+        ) from exc
 
 
 @router.get("", response_model=List[ApplicationLogResponse])

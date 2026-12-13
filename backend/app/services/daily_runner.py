@@ -5,8 +5,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
+
 from pydantic import BaseModel
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
@@ -19,15 +20,14 @@ from app.services.collectors.growupwork_adapter import GrowUpWorkJobCollector
 from app.services.collectors.itnavi_adapter import ITNaviJobCollector
 from app.services.collectors.itviec_adapter import ITViecJobCollector
 from app.services.collectors.remotive_adapter import RemotiveJobCollector
-from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.saramin_adapter import SaraminJobCollector
+from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.upwork_adapter import UpworkJobCollector
 from app.services.collectors.vietnamworks_adapter import VietnamWorksJobCollector
-from app.services.ingestion_pipeline import ingestion_pipeline, IngestionStats
+from app.services.ingestion_pipeline import IngestionStats, ingestion_pipeline
 from app.services.matching.match_service import job_match_service
 from app.services.matching.models import Eligibility, RecommendationCategory
 from app.services.normalization.skill_normalizer import skill_normalizer
-
 
 logger = logging.getLogger("daily_runner")
 
@@ -247,7 +247,7 @@ class DailyBatchRunnerService:
             raise
         except Exception as e:
             logger.error(f"❌ Failed to resolve candidate profile: {e}", exc_info=True)
-            raise RuntimeError(f"Candidate profile resolution failed: {e}")
+            raise RuntimeError(f"Candidate profile resolution failed: {e}") from e
 
         # 2. Đồng bộ Skill Taxonomy
         logger.info("Step 2/5: Seeding and synchronizing Canonical Skill Taxonomy...")
@@ -260,9 +260,11 @@ class DailyBatchRunnerService:
         # 2b. Tinh gọn dữ liệu: Đánh dấu EXPIRED cho tin cũ quá 30 ngày (trừ tin đã Bookmark hoặc đã Nộp)
         try:
             from datetime import timedelta
+
             from sqlalchemy import update
-            from app.models.saved_job import SavedJob
+
             from app.models.resume import ApplicationLog
+            from app.models.saved_job import SavedJob
 
             cutoff = datetime.now(timezone.utc) - timedelta(days=30)
             saved_job_ids_stmt = select(SavedJob.job_id)

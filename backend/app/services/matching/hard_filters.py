@@ -1,5 +1,6 @@
 import re
 from typing import List, Optional
+
 from app.models.job import JobLevelEnum, WorkModeEnum
 from app.services.matching.models import (
     CandidateProfileDTO,

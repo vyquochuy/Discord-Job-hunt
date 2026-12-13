@@ -3,8 +3,8 @@ import json
 import logging
 import os
 from typing import Any, Dict, List, Optional
-import httpx
 
+import httpx
 
 from app.core.config import settings
 from app.schemas.tailoring_ir import (

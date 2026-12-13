@@ -1,10 +1,9 @@
 import asyncio
 import logging
-import re
 from datetime import datetime, timezone
 from typing import List
+
 import httpx
-from bs4 import BeautifulSoup
 
 from app.models.job import JobLevelEnum, WorkModeEnum
 from app.schemas.job import JobExtractedData
@@ -88,7 +87,7 @@ class VietnamWorksJobCollector(BaseJobCollector):
 
                         # Extract locations
                         locs = item.get("workingLocations") or []
-                        loc_names = [l.get("cityNameVI") or l.get("cityName") for l in locs if isinstance(l, dict)]
+                        loc_names = [loc.get("cityNameVI") or loc.get("cityName") for loc in locs if isinstance(loc, dict)]
                         location = ", ".join(loc_names) if loc_names else "Vietnam"
 
                         # Extract salary

@@ -203,7 +203,7 @@ class FactGraphBuilder:
 
         # 2. Experiences
         candidate_experiences = safe_get_relation(candidate, "experiences")
-        for e_idx, exp in enumerate(candidate_experiences):
+        for _e_idx, exp in enumerate(candidate_experiences):
             exp_company = getattr(exp, "company", "Company")
             exp_role = getattr(exp, "role", "Role")
             exp_slug = re.sub(r"[^a-zA-Z0-9_]", "_", exp_company.lower()).strip("_")
@@ -355,7 +355,7 @@ class FactGraphBuilder:
 
         # 2. Experiences
         candidate_experiences = safe_get_relation(candidate, "experiences")
-        for e_idx, exp in enumerate(candidate_experiences):
+        for _e_idx, exp in enumerate(candidate_experiences):
             exp_company = getattr(exp, "company", "Company")
             exp_role = getattr(exp, "role", "Role")
             exp_slug = re.sub(r"[^a-zA-Z0-9_]", "_", exp_company.lower()).strip("_")
@@ -425,7 +425,7 @@ class FactGraphBuilder:
 
         # 4. Candidate Skills
         cand_skills = safe_get_relation(candidate, "skills")
-        for s_idx, skill in enumerate(cand_skills):
+        for _s_idx, skill in enumerate(cand_skills):
             s_name = getattr(skill, "name", str(skill))
             s_slug = re.sub(r"[^a-zA-Z0-9_]", "_", s_name.lower()).strip("_")
             s_id = f"skill.{s_slug}"

@@ -1,10 +1,11 @@
 import logging
 import uuid
-from typing import Dict, List, Optional, Set
-from sqlalchemy import select, delete
+from typing import Dict, List
+
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.job import Skill, JobSkill, SkillCategoryEnum
+from app.models.job import JobSkill, Skill
 from app.schemas.job import DesiredJobSkill
 
 logger = logging.getLogger(__name__)

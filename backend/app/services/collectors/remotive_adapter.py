@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from typing import List
+
 import httpx
 from bs4 import BeautifulSoup
 

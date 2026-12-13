@@ -2,11 +2,12 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
-from sqlalchemy import select, func
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fastapi import HTTPException
 from app.models.resume import (
     ApplicationChannelEnum,
     ApplicationLog,

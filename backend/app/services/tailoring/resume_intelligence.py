@@ -1,6 +1,7 @@
 import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
+
 from rapidfuzz import fuzz
 
 from app.models.candidate import Candidate

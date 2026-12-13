@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 from typing import Any, Dict, Tuple
+
 from openai import AsyncOpenAI
 
 from app.core.config import settings
@@ -13,7 +14,6 @@ from app.services.matching.models import (
     MatchScoreResult,
     RecommendationCategory,
 )
-
 
 logger = logging.getLogger("explanation_service")
 

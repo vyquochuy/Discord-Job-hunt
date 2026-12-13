@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime
-from typing import Any, List, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, List, Optional
 
 if TYPE_CHECKING:
     from app.models.candidate import Candidate
     from app.models.job import Job
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Enum,
@@ -14,9 +15,8 @@ from sqlalchemy import (
     Index,
     String,
     Text,
-    func,
-    JSON,
     Uuid,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship

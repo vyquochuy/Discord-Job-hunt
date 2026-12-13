@@ -1,4 +1,5 @@
 from typing import List, Optional, Set
+
 from app.services.matching.models import SkillMatchResult
 from app.services.normalization.skill_normalizer import SkillNormalizer, skill_normalizer
 

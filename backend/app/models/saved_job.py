@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Optional, TYPE_CHECKING
-from sqlalchemy import DateTime, ForeignKey, Index, Text, func, Uuid
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import DateTime, ForeignKey, Index, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,8 +11,8 @@ from app.core.database import Base
 UUID_TYPE = Uuid(as_uuid=True).with_variant(UUID(as_uuid=True), "postgresql")
 
 if TYPE_CHECKING:
-    from app.models.user import User
     from app.models.job import Job
+    from app.models.user import User
 
 
 class SavedJob(Base):

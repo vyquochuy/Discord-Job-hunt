@@ -31,7 +31,6 @@ from app.services.analytics.taxonomy import (
     derive_role_family,
 )
 
-
 MARKET_SOURCES = (
     "itviec", "topcv", "saramin", "topdev",
     "vietnamworks", "careerlink", "itnavi", "growupwork",
@@ -122,7 +121,7 @@ class SkillLink:
 
 def _enum_value(value: object) -> str:
     if hasattr(value, "value"):
-        return str(getattr(value, "value"))
+        return str(value.value)
     return str(value)
 
 

@@ -1,5 +1,6 @@
 import logging
 from typing import List, Optional
+
 from rapidfuzz import fuzz
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -148,7 +149,7 @@ class DeduplicationService:
         """Tính Cosine Similarity giữa 2 vector."""
         if not vec1 or not vec2 or len(vec1) != len(vec2):
             return 0.0
-        dot_product = sum(a * b for a, b in zip(vec1, vec2))
+        dot_product = sum(a * b for a, b in zip(vec1, vec2, strict=False))
         norm_a = sum(a * a for a in vec1) ** 0.5
         norm_b = sum(b * b for b in vec2) ** 0.5
         if norm_a == 0.0 or norm_b == 0.0:

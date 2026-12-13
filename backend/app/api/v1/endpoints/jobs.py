@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
@@ -11,7 +12,6 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db
 from app.core.limiter import limiter
 from app.core.security import get_authenticated_user_or_internal, verify_admin_access
-from app.models.user import User
 from app.models.job import (
     Job,
     JobLevelEnum,
@@ -21,10 +21,11 @@ from app.models.job import (
     Skill,
     WorkModeEnum,
 )
+from app.models.user import User
 from app.schemas.job import (
     JobDetailResponse,
-    JobListResponse,
     JobFiltersResponse,
+    JobListResponse,
     JobResponse,
     ManualJobIngestRequest,
     ManualJobIngestResponse,
@@ -37,13 +38,13 @@ from app.services.collectors.itnavi_adapter import ITNaviJobCollector
 from app.services.collectors.itviec_adapter import ITViecJobCollector
 from app.services.collectors.mock_adapter import MockJobCollector
 from app.services.collectors.remotive_adapter import RemotiveJobCollector
-from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.saramin_adapter import SaraminJobCollector
+from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.upwork_adapter import UpworkJobCollector
 from app.services.collectors.vietnamworks_adapter import VietnamWorksJobCollector
 from app.services.ingestion_pipeline import ingestion_pipeline
-from app.services.manual_ingestion_service import manual_ingestion_service
 from app.services.job_filters import get_job_filters
+from app.services.manual_ingestion_service import manual_ingestion_service
 from app.services.saved_job_service import saved_job_service
 
 router = APIRouter()

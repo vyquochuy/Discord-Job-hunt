@@ -3,6 +3,7 @@ import urllib.parse
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -12,7 +13,6 @@ from app.models.job import (
     JobSkill,
     JobStatusEnum,
     RawJob,
-    Skill,
 )
 from app.schemas.job import (
     ExtractionMetadata,
