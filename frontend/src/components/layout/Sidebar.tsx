@@ -107,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div>
         <div className="h-16 px-5 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="app-brand-mark w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center flex-shrink-0 shadow-subtle">
+            <div className="app-brand-mark w-8 h-8 rounded-lg bg-primary text-on-primary flex items-center justify-center flex-shrink-0 shadow-subtle">
               <Layers className="w-4 h-4" />
             </div>
             {!collapsed && (
@@ -125,31 +125,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation Sections */}
         <nav className="p-3 overflow-y-auto max-h-[calc(100vh-140px)]">
-          {NAV_SECTIONS.map((section) => (
+          {NAV_SECTIONS.filter((section) => isSuperuser || section.title !== 'CẤU HÌNH').map((section) => (
             <div key={section.title} className="space-y-1 mb-4 last:mb-0">
               {!collapsed && (
                 <div className="px-2.5 pb-1 text-[11px] font-semibold text-text-muted tracking-wider uppercase">
                   {section.title}
                 </div>
               )}
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeView === item.id;
+              {section.items
+                .filter((item) => isSuperuser || item.id !== 'system')
+                .map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === item.id;
 
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleItemClick(item.id)}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      'app-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                      isActive
-                        ? 'app-nav-item--active bg-primary-50 text-primary-700 font-semibold'
-                        : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary',
-                      collapsed && 'justify-center px-0'
-                    )}
-                  >
+                  return (
+                    <button
+                      type="button"
+                      key={item.id}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleItemClick(item.id)}
+                      title={collapsed ? item.label : undefined}
+                      className={cn(
+                        'app-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                        isActive
+                          ? 'app-nav-item--active bg-primary-50 text-primary-700 font-semibold'
+                          : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary',
+                        collapsed && 'justify-center px-0'
+                      )}
+                    >
                     <Icon className={cn('w-4 h-4 flex-shrink-0', isActive ? 'text-primary' : 'text-text-muted')} />
                     {!collapsed && (
                       <>

@@ -93,8 +93,8 @@ export const Topbar: React.FC<TopbarProps> = ({ activeView, onOpenMobileDrawer }
         <div
           className={
             backendWaking
-              ? 'hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-50 border border-warning-200 text-warning-700 text-xs font-medium'
-              : 'hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-border text-text-secondary text-xs font-medium'
+              ? 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-50 border border-warning-200 text-warning-700 text-xs font-medium'
+              : 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-border text-text-secondary text-xs font-medium'
           }
           title={backendWaking ? 'Backend đang khởi động hoặc thử kết nối lại' : 'API client đang sẵn sàng'}
         >
@@ -106,7 +106,7 @@ export const Topbar: React.FC<TopbarProps> = ({ activeView, onOpenMobileDrawer }
           ) : (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-success-600" />
-              <span>API sẵn sàng</span>
+              <span className="hidden sm:inline">API sẵn sàng</span>
             </>
           )}
         </div>

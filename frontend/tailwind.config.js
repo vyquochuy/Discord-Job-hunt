@@ -27,6 +27,7 @@ export default {
           800: alpha('primary-800'),
           900: alpha('primary-900'),
         },
+        'on-primary': alpha('on-primary'),
         background: 'var(--bg)',
         surface: {
           DEFAULT: translucent('surface'),
@@ -96,8 +97,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['DM Sans', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-        display: ['Manrope', 'DM Sans', 'sans-serif'],
+        sans: ['Be Vietnam Pro', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        display: ['Manrope', 'Be Vietnam Pro', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
       },
       boxShadow: {

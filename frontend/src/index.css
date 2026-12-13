@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,8 +6,8 @@
 
 @layer base {
   :root {
-    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-display: 'Manrope', 'DM Sans', sans-serif;
+    --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-display: 'Manrope', 'Be Vietnam Pro', sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
@@ -44,16 +44,16 @@
 .reference-shell { background: var(--bg); }
 
 .reference-sidebar { background: var(--sidebar-bg); border-color: var(--sidebar-border); }
-.reference-sidebar > div:first-child > div:first-child { height: 74px; padding-inline: 24px; border-color: var(--sidebar-border); }
+.reference-sidebar > div:first-child > div:first-child { height: 64px; padding-inline: 24px; border-color: var(--sidebar-border); }
 .reference-sidebar > div:first-child > div:first-child > div > div:first-child { width: 36px; height: 36px; }
 .reference-sidebar h1 { font-family: var(--font-display); letter-spacing: .05em; text-transform: uppercase; }
 .reference-sidebar nav { padding: 20px 16px; }
 .reference-sidebar nav > div { margin-bottom: 18px; }
-.reference-sidebar nav > div > div:first-child { padding-inline: 11px; font-size: 9px; letter-spacing: .1em; opacity: .65; }
+.reference-sidebar nav > div > div:first-child { padding-inline: 11px; font-size: 11px; letter-spacing: .08em; }
 .reference-sidebar nav button { height: 42px; padding-inline: 11px; border-radius: var(--radius-control); font-size: 12.5px; gap: 11px; }
 .reference-sidebar > div:last-child { padding: 16px; background: var(--surface-2); border-color: var(--sidebar-border); }
 
-.reference-topbar { height: 68px; padding-inline: 30px; }
+.reference-topbar { height: 64px; padding-inline: 30px; }
 .reference-topbar h2 { font-family: var(--font-display); font-size: 15px; }
 
 .reference-main { background: var(--bg); }
@@ -65,7 +65,7 @@
   .reference-topbar { padding-inline: 20px; }
 }
 @media (max-width: 639px) {
-  .reference-topbar { height: 62px; padding-inline: 14px; }
+  .reference-topbar { height: 64px; padding-inline: 14px; }
   .reference-main { padding: 18px 14px; }
   .reference-main > div > div:first-child h1 { font-size: 22px; }
 }
