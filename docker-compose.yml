@@ -54,15 +54,6 @@ services:
   # ----------------------------------------------------------------------------
   # 3. Core API: FastAPI Backend điều phối logic, database và AI
   # ----------------------------------------------------------------------------
-  frontend-build:
-    image: node:22-alpine
-    working_dir: /frontend
-    command: sh -c "npm ci && npm run build"
-    volumes:
-      - ./frontend:/frontend
-      - frontend_node_modules:/frontend/node_modules
-    restart: "no"
-
   backend:
     build:
       context: ./backend
@@ -95,8 +86,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      frontend-build:
-        condition: service_completed_successfully
     networks:
       - jobhunter_net
     restart: unless-stopped
@@ -158,13 +147,12 @@ services:
 # ------------------------------------------------------------------------------
 volumes:
   frontend_node_modules:
+    driver: local
   postgres_data:
     driver: local
   redis_data:
     driver: local
   backend_storage:
-    driver: local
-  frontend_node_modules:
     driver: local
 
 networks:
