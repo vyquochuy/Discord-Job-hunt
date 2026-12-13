@@ -12,6 +12,8 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      - key: REDIS_URL
+        sync: false
       - key: JWT_SECRET_KEY
         sync: false
       - key: INTERNAL_API_SECRET
@@ -21,6 +23,33 @@ services:
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_INITIAL_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: MARKET_USD_TO_VND
+        value: "26000"
+
+  - type: worker
+    name: job-hunt-worker
+    runtime: docker
+    dockerContext: backend
+    dockerfilePath: backend/Dockerfile
+    dockerCommand: python -m app.worker
+    region: singapore
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: INTERNAL_API_SECRET
         sync: false
       - key: GEMINI_API_KEY
         sync: false
