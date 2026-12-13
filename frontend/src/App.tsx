@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { AppShell } from './components/layout/AppShell';
@@ -22,6 +23,38 @@ import { ManualIngestModal } from './components/jobs/ManualIngestModal';
 // APIs
 import * as resumeApi from './api/resume.api';
 import * as applicationsApi from './api/applications.api';
+import { extractErrorMessage } from './api/client';
+
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
+  state: { hasError: boolean; error: Error | null } = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    // eslint-disable-next-line no-console
+    console.error('[JobHunt ErrorBoundary]', error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center py-20 text-center space-y-4 bg-surface border border-border rounded-lg shadow-card p-8">
+          <h2 className="text-lg font-semibold text-text-primary">Có lỗi không mong muốn xảy ra</h2>
+          <p className="text-sm text-text-secondary max-w-xs">{this.state.error?.message || 'Không chi tiết lỗi'}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary/90 transition-colors"
+          >
+            <RotateCcw className="w-4 h-4" /> Tải lại trang
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const parseInitialRoute = (): { view: ViewType; resumeId: string | null; jobId: string | null } => {
   const path = window.location.pathname.toLowerCase();
@@ -45,8 +78,8 @@ const parseInitialRoute = (): { view: ViewType; resumeId: string | null; jobId: 
 const AppContent: React.FC = () => {
   const { showToast } = useToast();
 
-  const [activeView, setActiveView] = useState<ViewType>('dashboard');
-  const [selectedResumeId, setSelectedResumeId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<ViewType>(() => parseInitialRoute().view);
+  const [selectedResumeId, setSelectedResumeId] = useState<string | null>(() => parseInitialRoute().resumeId);
 
   // Global modals state
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -116,8 +149,7 @@ const AppContent: React.FC = () => {
         setJobDetailOpen(false);
         navigateTo('resume', { resumeId: tailored.id });
       } catch (err: unknown) {
-        const e = err as Error;
-        showToast(`Không thể tạo hồ sơ: ${e.message}`, 'error');
+        showToast(`Không thể tạo hồ sơ: ${extractErrorMessage(err)}`, 'error');
       }
     },
     [navigateTo, showToast]
@@ -134,8 +166,7 @@ const AppContent: React.FC = () => {
         setJobDetailOpen(false);
         navigateTo('applications');
       } catch (err: unknown) {
-        const e = err as Error;
-        showToast(`Không thể lưu đơn nộp: ${e.message}`, 'error');
+        showToast(`Không thể lưu đơn nộp: ${extractErrorMessage(err)}`, 'error');
       }
     },
     [navigateTo, showToast]
@@ -166,6 +197,7 @@ const AppContent: React.FC = () => {
         <RecommendationsPage
           onOpenJobDetail={handleOpenJobDetail}
           onOpenScanner={() => setScannerOpen(true)}
+          onNavigateToProfile={() => navigateTo('profile')}
         />
       )}
 
@@ -199,6 +231,7 @@ const AppContent: React.FC = () => {
         onOpenChange={handleCloseJobDetail}
         onTailorResume={handleTailorResume}
         onApplyJob={handleApplyJob}
+        onSave={() => setDataRevision((r) => r + 1)}
       />
 
       <JobScannerModal
@@ -226,7 +259,9 @@ export const App: React.FC = () => {
   return (
     <ToastProvider>
       <AuthProvider>
-        <AppContent />
+        <ErrorBoundary>
+          <AppContent />
+        </ErrorBoundary>
       </AuthProvider>
     </ToastProvider>
   );

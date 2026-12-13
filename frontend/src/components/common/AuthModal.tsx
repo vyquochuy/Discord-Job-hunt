@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { extractErrorMessage } from '../../api/client';
 import {
   Dialog,
   DialogContent,
@@ -42,8 +43,7 @@ export const AuthModal: React.FC = () => {
       await login(loginEmail, loginPassword);
       setLoginPassword('');
     } catch (err: unknown) {
-      const error = err as Error;
-      setErrorMessage(error.message || 'Đăng nhập không thành công');
+      setErrorMessage(extractErrorMessage(err, 'Đăng nhập không thành công'));
     } finally {
       setLoading(false);
     }
@@ -62,8 +62,7 @@ export const AuthModal: React.FC = () => {
       await register(regEmail, regPassword, regName);
       setRegPassword('');
     } catch (err: unknown) {
-      const error = err as Error;
-      setErrorMessage(error.message || 'Đăng ký không thành công');
+      setErrorMessage(extractErrorMessage(err, 'Đăng ký không thành công'));
     } finally {
       setLoading(false);
     }

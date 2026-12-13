@@ -5,6 +5,7 @@ import * as jobsApi from '../api/jobs.api';
 import * as matchesApi from '../api/matches.api';
 import * as profileApi from '../api/profile.api';
 import * as applicationsApi from '../api/applications.api';
+import { extractErrorMessage } from '../api/client';
 import { TopRecommendation } from '../types/match';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Card } from '../components/ui/card';
@@ -106,8 +107,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       );
       fetchDashboardData();
     } catch (err: unknown) {
-      const e = err as Error;
-      showToast(`Đồng bộ thất bại: ${e.message}`, 'error');
+      showToast(`Đồng bộ thất bại: ${extractErrorMessage(err)}`, 'error');
     } finally {
       setSyncing(false);
     }
@@ -281,16 +281,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <EmptyState
             icon={<Briefcase className="w-6 h-6 text-text-muted" />}
             title="Chưa có dữ liệu đề xuất việc làm"
-            description="Nhấn nút 'Quét tin tuyển dụng' để tự động thu thập và đối soát điểm tương thích cho hồ sơ của bạn."
+            description={
+              isSuperuser
+                ? "Nhấn nút 'Quét tin tuyển dụng' để tự động thu thập và đối soát điểm tương thích cho hồ sơ của bạn."
+                : 'Hãy hoàn thiện hồ sơ ứng viên hoặc tải lên CV để hệ thống đối soát và tính điểm tương thích cho bạn.'
+            }
             action={
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={onOpenScanner}
-                icon={<Search className="w-3.5 h-3.5" />}
-              >
-                <span>Quét tin tuyển dụng ngay</span>
-              </Button>
+              isSuperuser ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={onOpenScanner}
+                  icon={<Search className="w-3.5 h-3.5" />}
+                >
+                  <span>Quét tin tuyển dụng ngay</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onNavigate('profile')}
+                >
+                  <span>Hoàn thiện hồ sơ / Tải lên CV</span>
+                </Button>
+              )
             }
           />
         ) : (

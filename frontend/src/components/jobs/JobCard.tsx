@@ -1,7 +1,7 @@
 import React from 'react';
 import { MapPin, Laptop, Layers, DollarSign, Clock, ChevronRight } from 'lucide-react';
 import { Job } from '../../types/job';
-import { formatCurrency, formatDate, getCompanyMonogram, getSourceBadgeInfo } from '../../utils/formatters';
+import { formatCurrency, formatDate, getCompanyInitials, getSourceBadgeInfo } from '../../utils/formatters';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 
@@ -13,7 +13,7 @@ export interface JobCardProps {
 }
 
 export const JobCard = React.memo(function JobCard({ job, matchScore, onOpenDetail, className }: JobCardProps) {
-  const monogram = getCompanyMonogram(job.company_name);
+  const monogram = getCompanyInitials(job.company_name);
   const sourceInfo = getSourceBadgeInfo(job.source);
 
   const salaryText =
@@ -63,13 +63,15 @@ export const JobCard = React.memo(function JobCard({ job, matchScore, onOpenDeta
 
           <span className="inline-flex items-center gap-1 bg-primary-50 border border-primary-200 text-primary-700 px-2 py-0.5 rounded text-[11px]">
             <Laptop className="w-3 h-3 text-primary-500" />
-            <span>{job.work_mode || 'ONSITE'}</span>
+            <span>{job.work_mode === 'REMOTE' ? 'Từ xa' : job.work_mode === 'HYBRID' ? 'Linh hoạt' : job.work_mode === 'ONSITE' ? 'Tại văn phòng' : (job.work_mode || 'Tại văn phòng')}</span>
           </span>
 
-          <span className="inline-flex items-center gap-1 bg-surface-2 border border-border px-2 py-0.5 rounded text-[11px]">
-            <Layers className="w-3 h-3 text-text-muted" />
-            <span>{job.level || 'All Levels'}</span>
-          </span>
+          {job.level && job.level.toUpperCase() !== 'UNKNOWN' && (
+            <span className="inline-flex items-center gap-1 bg-surface-2 border border-border px-2 py-0.5 rounded text-[11px]">
+              <Layers className="w-3 h-3 text-text-muted" />
+              <span>{job.level}</span>
+            </span>
+          )}
 
           {(job.min_salary || job.max_salary) && (
             <span className="inline-flex items-center gap-1 bg-success-50 border border-success-200 text-success-700 px-2 py-0.5 rounded text-[11px] font-medium">
@@ -97,7 +99,11 @@ export const JobCard = React.memo(function JobCard({ job, matchScore, onOpenDeta
         {(() => {
           const rawSnippet = job.description_snippet || job.description || job.description_raw || '';
           const cleanSnippet = rawSnippet.replace(/<[^>]*>?/gm, '').trim();
-          if (!cleanSnippet) return null;
+          if (!cleanSnippet) {
+            const skills = ((job as any).skills || []).slice(0, 5).map((s: any) => s.canonical_name || s.skill_name || s.name || s).join(', ');
+            if (skills) return <p className="text-xs text-text-secondary line-clamp-2 leading-relaxed mb-4">{skills}</p>;
+            return <p className="text-xs text-text-secondary line-clamp-2 leading-relaxed mb-4">{salaryText} · {sourceInfo.label}</p>;
+          }
           return (
             <p className="text-xs text-text-secondary line-clamp-2 leading-relaxed mb-4">
               {cleanSnippet}

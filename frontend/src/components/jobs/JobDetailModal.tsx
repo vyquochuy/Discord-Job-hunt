@@ -15,6 +15,7 @@ import {
   DialogBody,
   DialogFooter,
 } from '../ui/dialog';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { MatchScoreBadge } from './MatchScoreBadge';
@@ -41,6 +42,7 @@ export interface JobDetailModalProps {
   onOpenChange: (open: boolean) => void;
   onTailorResume?: (jobId: string) => void;
   onApplyJob?: (jobId: string) => void;
+  onSave?: () => void;
 }
 
 const SIGNAL_NAME_MAP: Record<string, string> = {
@@ -69,6 +71,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   onOpenChange,
   onTailorResume,
   onApplyJob,
+  onSave,
 }) => {
   const { currentUser, isAuthenticated, openAuthModal } = useAuth();
   const { showToast } = useToast();
@@ -79,6 +82,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   const [job, setJob] = useState<JobDetail | null>(null);
   const [match, setMatch] = useState<JobMatch | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [modalTab, setModalTab] = useState<'analysis' | 'description'>('analysis');
 
   const fetchDetail = useCallback(async () => {
     if (!jobId) return;
@@ -102,6 +106,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   useEffect(() => {
     if (open && jobId) {
       fetchDetail();
+      setModalTab('analysis');
     } else {
       setJob(null);
       setMatch(null);
@@ -141,6 +146,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
     try {
       await jobsApi.saveJob(jobId, 'Lưu từ SaaS Web App');
       showToast('Đã lưu công việc vào danh sách theo dõi!', 'success');
+      onSave?.();
     } catch (err: unknown) {
       const e = err as Error;
       showToast(`Không thể lưu tin: ${e.message}`, 'error');
@@ -190,7 +196,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-h-[88vh]">
+      <DialogContent size="xl" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader className="pb-3">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -223,178 +229,196 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
         </DialogHeader>
 
         <DialogBody className="space-y-5">
-          {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-text-muted">
-              <Loader2 className="w-7 h-7 text-primary animate-spin" />
-              <p className="text-sm font-medium">Đang tải chi tiết công việc và phân tích tương thích...</p>
-            </div>
-          ) : error ? (
-            <div className="p-4 bg-danger-50 border border-danger-200 rounded-lg text-sm text-danger text-center">
-              {error}
-            </div>
-          ) : job ? (
-            <>
-              {/* Match Intelligence Section (If present) */}
-              {match ? (
-                <div className="p-4 sm:p-5 rounded-lg bg-primary-50/50 border border-primary-100 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-primary" />
-                      <span className="text-xs font-bold text-primary-900 tracking-wider uppercase">
-                        ĐIỂM TƯƠNG THÍCH 7 CHỈ SỐ TẤT ĐỊNH
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-primary font-medium">
-                      <Target className="w-3.5 h-3.5" />
-                      <span>{match.recommendation || 'Đề xuất ứng tuyển'}</span>
-                    </div>
-                  </div>
+          <Tabs value={modalTab} onValueChange={(v: string) => setModalTab(v as typeof modalTab)}>
+            <TabsList className="w-full">
+              <TabsTrigger value="analysis" className="gap-1.5 text-xs sm:text-sm">
+                <Target className="w-3.5 h-3.5" />
+                <span>Phân tích phù hợp</span>
+              </TabsTrigger>
+              <TabsTrigger value="description" className="gap-1.5 text-xs sm:text-sm">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Mô tả công việc</span>
+              </TabsTrigger>
+            </TabsList>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                    {/* 7 signals bars */}
-                    <div className="space-y-2 bg-surface p-3.5 rounded-lg border border-primary-100/80">
-                      <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">
-                        Bảng phân tích 7 chỉ số
+            {/* Tab 1: Phân tích phù hợp */}
+            <TabsContent value="analysis" className="mt-4 space-y-5">
+              {loading ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-text-muted">
+                  <Loader2 className="w-7 h-7 text-primary animate-spin" />
+                  <p className="text-sm font-medium">Đang tải chi tiết công việc và phân tích tương thích...</p>
+                </div>
+              ) : error ? (
+                <div className="p-4 bg-danger-50 border border-danger-200 rounded-lg text-sm text-danger text-center">
+                  {error}
+                </div>
+              ) : job ? (
+                <>
+                  {/* Match Intelligence Section (If present) */}
+                  {match ? (
+                    <div className="p-4 sm:p-5 rounded-lg bg-primary-50/50 border border-primary-100 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-primary" />
+                          <span className="text-xs font-bold text-primary-900 tracking-wider uppercase">
+                            ĐIỂM TƯƠNG THÍCH 7 CHỈ SỐ TẤT ĐỊNH
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs text-primary font-medium">
+                          <Target className="w-3.5 h-3.5" />
+                          <span>{match.recommendation || 'Đề xuất ứng tuyển'}</span>
+                        </div>
                       </div>
-                      {signalList.map((sig) => {
-                        const percent = Math.min(100, Math.max(0, sig.score * 100));
 
-                        return (
-                          <div key={sig.key}>
-                            <div className="flex justify-between text-xs mb-1">
-                              <span className="text-text-secondary font-medium">{sig.name}</span>
-                              <span className="font-semibold text-text-primary">{Math.round(percent)}%</span>
-                            </div>
-                            <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-primary rounded-full transition-[width] duration-300"
-                                style={{ width: `${percent}%` }}
-                              />
-                            </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                        {/* 7 signals bars */}
+                        <div className="space-y-2 bg-surface p-3.5 rounded-lg border border-primary-100/80">
+                          <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">
+                            Bảng phân tích 7 chỉ số
                           </div>
-                        );
-                      })}
-                    </div>
+                          {signalList.map((sig) => {
+                            const percent = Math.min(100, Math.max(0, sig.score * 100));
 
-                    {/* Evidence summary */}
-                    <div className="space-y-2 bg-surface p-3.5 rounded-lg border border-primary-100/80 flex flex-col">
-                      <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1">
-                        Tổng hợp bằng chứng đối soát
+                            return (
+                              <div key={sig.key}>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="text-text-secondary font-medium">{sig.name}</span>
+                                  <span className="font-semibold text-text-primary">{Math.round(percent)}%</span>
+                                </div>
+                                <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-primary rounded-full transition-[width] duration-300"
+                                    style={{ width: `${percent}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Evidence summary */}
+                        <div className="space-y-2 bg-surface p-3.5 rounded-lg border border-primary-100/80 flex flex-col">
+                          <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                            Tổng hợp bằng chứng đối soát
+                          </div>
+                          <div className="text-xs text-text-secondary leading-relaxed flex-1">
+                            {(match.explanation || match.explanation_text) ? (
+                              <p className="whitespace-pre-wrap">{match.explanation || match.explanation_text}</p>
+                            ) : (
+                              <p className="text-text-muted italic">Chưa có phân tích bằng chứng chi tiết.</p>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-xs text-text-secondary leading-relaxed overflow-y-auto max-h-[190px] flex-1 pr-1">
-                        {(match.explanation || match.explanation_text) ? (
-                          <p className="whitespace-pre-wrap">{match.explanation || match.explanation_text}</p>
-                        ) : (
-                          <p className="text-text-muted italic">Chưa có phân tích bằng chứng chi tiết.</p>
-                        )}
-                      </div>
                     </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3.5 bg-surface-2 border border-border rounded-lg flex items-center justify-between gap-3">
-                  <p className="text-xs text-text-secondary">
-                    Chưa có kết quả phân tích 7 chỉ số tương thích cho vị trí này.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={handleRecalculateMatch}
-                    loading={calculating}
-                    icon={<RefreshCw className="w-3 h-3" />}
-                  >
-                    Tính điểm phù hợp
-                  </Button>
-                </div>
-              )}
-
-              {/* Job Metadata Pills */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="slate" icon={<MapPin className="w-3 h-3" />}>
-                  {job.location || 'Việt Nam'}
-                </Badge>
-                <Badge variant="primary" icon={<Laptop className="w-3 h-3" />}>
-                  {job.work_mode || 'ONSITE'}
-                </Badge>
-                <Badge variant="slate" icon={<Layers className="w-3 h-3" />}>
-                  {job.level || 'All Levels'}
-                </Badge>
-                {(job.min_salary || job.max_salary) && (
-                  <Badge variant="success" icon={<DollarSign className="w-3 h-3" />}>
-                    {salaryText}
-                  </Badge>
-                )}
-                {job.contact_email && (
-                  <Badge variant="slate" icon={<Mail className="w-3 h-3" />}>
-                    {job.contact_email}
-                  </Badge>
-                )}
-                {job.source_url && (() => {
-                  let url = job.source_url;
-                  if (url.includes('upwork.com/freelance-jobs/apply/')) {
-                    const slug = url.split('/apply/')[1]?.split('?')[0] || '';
-                    const kw = slug.split('-').filter(w => !/^\d+$/.test(w)).join(' ');
-                    url = `https://www.upwork.com/nx/search/jobs/?q=${encodeURIComponent(kw || 'software')}&sort=recency`;
-                  } else if (url.includes('growupwork.com/tim-viec/') && /-\d+$/.test(url)) {
-                    if (url.includes('brse') || url.includes('comtor')) {
-                      url = 'https://growupwork.com/tim-viec/comtor-brse';
-                    } else if (url.includes('fullstack') || url.includes('web')) {
-                      url = 'https://growupwork.com/tim-viec/lap-trinh-web';
-                    } else if (url.includes('cloud') || url.includes('devops')) {
-                      url = 'https://growupwork.com/tim-viec/viec-lam-tai-japan';
-                    } else {
-                      url = 'https://growupwork.com/tim-viec/ky-su-it';
-                    }
-                  }
-                  return (
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline ml-auto font-medium"
-                    >
-                      <span>Bài đăng gốc</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  );
-                })()}
-              </div>
-
-              {/* Extracted Canonical Skills */}
-              {job.skills && job.skills.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                    Kỹ năng chuẩn hóa trích xuất
-                  </h4>
-                  <div className="flex flex-wrap gap-1.5">
-                    {job.skills.map((s) => (
-                      <span
-                        key={s.id}
-                        className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md font-medium border ${
-                          s.is_required
-                            ? 'bg-primary-50 text-primary-800 border-primary-200'
-                            : 'bg-surface-2 text-text-secondary border-border'
-                        }`}
+                  ) : (
+                    <div className="p-3.5 bg-surface-2 border border-border rounded-lg flex items-center justify-between gap-3">
+                      <p className="text-xs text-text-secondary">
+                        Chưa có kết quả phân tích 7 chỉ số tương thích cho vị trí này.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={handleRecalculateMatch}
+                        loading={calculating}
+                        icon={<RefreshCw className="w-3 h-3" />}
                       >
-                        {s.canonical_name || 'Skill'}
-                        {s.is_required && <Check className="w-3 h-3 text-primary-600" />}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
+                        Tính điểm phù hợp
+                      </Button>
+                    </div>
+                  )}
 
-              {/* Full Description */}
+                  {/* Job Metadata Pills */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge variant="slate" icon={<MapPin className="w-3 h-3" />}>
+                      {job.location || 'Việt Nam'}
+                    </Badge>
+                    <Badge variant="primary" icon={<Laptop className="w-3 h-3" />}>
+                      {job.work_mode || 'ONSITE'}
+                    </Badge>
+                    <Badge variant="slate" icon={<Layers className="w-3 h-3" />}>
+                      {job.level || 'All Levels'}
+                    </Badge>
+                    {(job.min_salary || job.max_salary) && (
+                      <Badge variant="success" icon={<DollarSign className="w-3 h-3" />}>
+                        {salaryText}
+                      </Badge>
+                    )}
+                    {job.contact_email && (
+                      <Badge variant="slate" icon={<Mail className="w-3 h-3" />}>
+                        {job.contact_email}
+                      </Badge>
+                    )}
+                    {job.source_url && (() => {
+                      let url = job.source_url;
+                      if (url.includes('upwork.com/freelance-jobs/apply/')) {
+                        const slug = url.split('/apply/')[1]?.split('?')[0] || '';
+                        const kw = slug.split('-').filter(w => !/^\d+$/.test(w)).join(' ');
+                        url = `https://www.upwork.com/nx/search/jobs/?q=${encodeURIComponent(kw || 'software')}&sort=recency`;
+                      } else if (url.includes('growupwork.com/tim-viec/') && /-\d+$/.test(url)) {
+                        if (url.includes('brse') || url.includes('comtor')) {
+                          url = 'https://growupwork.com/tim-viec/comtor-brse';
+                        } else if (url.includes('fullstack') || url.includes('web')) {
+                          url = 'https://growupwork.com/tim-viec/lap-trinh-web';
+                        } else if (url.includes('cloud') || url.includes('devops')) {
+                          url = 'https://growupwork.com/tim-viec/viec-lam-tai-japan';
+                        } else {
+                          url = 'https://growupwork.com/tim-viec/ky-su-it';
+                        }
+                      }
+                      return (
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-primary hover:underline ml-auto font-medium"
+                        >
+                          <span>Bài đăng gốc</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Extracted Canonical Skills */}
+                  {job.skills && job.skills.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold text-text-primary uppercase tracking-wider">
+                        Kỹ năng chuẩn hóa trích xuất
+                      </h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {job.skills.map((s) => (
+                          <span
+                            key={s.id}
+                            className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md font-medium border ${
+                              s.is_required
+                                ? 'bg-primary-50 text-primary-800 border-primary-200'
+                                : 'bg-surface-2 text-text-secondary border-border'
+                            }`}
+                          >
+                            {s.canonical_name || 'Skill'}
+                            {s.is_required && <Check className="w-3 h-3 text-primary-600" />}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </TabsContent>
+
+            {/* Tab 2: Mô tả công việc (toàn bộ JD, cuộn chung với DialogContent) */}
+            <TabsContent value="description" className="mt-4">
               <div className="space-y-2">
                 <h4 className="text-xs font-bold text-text-primary uppercase tracking-wider">
                   Mô tả công việc chi tiết (JD)
                 </h4>
-                <div className="p-4 bg-surface-2 border border-border rounded-lg text-xs sm:text-sm text-text-primary leading-relaxed max-h-[300px] overflow-y-auto whitespace-pre-wrap font-sans">
-                  {job.description || 'Không có nội dung mô tả.'}
+                <div className="p-4 bg-surface-2 border border-border rounded-lg text-xs sm:text-sm text-text-primary leading-relaxed whitespace-pre-wrap font-sans">
+                  {job?.description || 'Không có nội dung mô tả.'}
                 </div>
               </div>
-            </>
-          ) : null}
+            </TabsContent>
+          </Tabs>
         </DialogBody>
 
         <DialogFooter className="flex-wrap sm:flex-nowrap gap-2 justify-between">

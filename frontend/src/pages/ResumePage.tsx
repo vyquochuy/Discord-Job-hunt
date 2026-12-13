@@ -6,7 +6,7 @@ import * as jobsApi from '../api/jobs.api';
 import { TailoredResume, TailoredResumeSummary } from '../types/resume';
 import { JobDetail } from '../types/job';
 import { PageHeader } from '../components/layout/PageHeader';
-import { Card } from '../components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
@@ -62,6 +62,8 @@ export const ResumePage: React.FC<ResumePageProps> = ({
   const [resumes, setResumes] = useState<TailoredResumeSummary[]>([]);
   const [activeResume, setActiveResume] = useState<TailoredResume | null>(null);
   const [activeJob, setActiveJob] = useState<JobDetail | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
 
   // Workspace sub-tabs
   const [workspaceTab, setWorkspaceTab] = useState<'preview' | 'latex' | 'evidence' | 'coverletter'>('preview');
@@ -69,6 +71,17 @@ export const ResumePage: React.FC<ResumePageProps> = ({
   const [savingLatex, setSavingLatex] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [isDesktop, setIsDesktop] = useState(
+    typeof window !== 'undefined' && window.innerWidth >= 1280
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsDesktop(window.innerWidth >= 1280);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const formatProvenancePct = (score?: number | null) => {
     if (typeof score !== 'number' || Number.isNaN(score)) return 0;
@@ -132,6 +145,43 @@ export const ResumePage: React.FC<ResumePageProps> = ({
       fetchResumeHub();
     }
   }, [resumeId, fetchResumeHub, fetchResumeDetail]);
+
+  // Preview PDF qua fetch + Authorization header; không đưa JWT vào URL.
+  useEffect(() => {
+    const previewResumeId = activeResume?.id;
+    setPdfPreviewUrl(null);
+
+    if (!previewResumeId || workspaceTab !== 'preview') {
+      setPdfPreviewLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setPdfPreviewLoading(true);
+
+    resumeApi
+      .getResumePdfBlob(previewResumeId, false)
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPdfPreviewUrl(objectUrl);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          const e = err as Error;
+          showToast(`Không thể tải bản xem trước PDF: ${e.message}`, 'error');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPdfPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [activeResume?.id, activeResume?.updated_at, workspaceTab, showToast]);
 
   const handleDeleteResume = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -206,6 +256,19 @@ export const ResumePage: React.FC<ResumePageProps> = ({
     window.open(mailto, '_blank');
   };
 
+  const handleDownloadPdf = useCallback(
+    async (id: string, filename?: string) => {
+      try {
+        showToast('Đang chuẩn bị tệp PDF...', 'info');
+        await resumeApi.downloadResumePdf(id, filename);
+      } catch (err: unknown) {
+        const e = err as Error;
+        showToast(`Không thể tải PDF: ${e.message}`, 'error');
+      }
+    },
+    [showToast]
+  );
+
   if (!isAuthenticated) {
     return (
       <div className="space-y-6">
@@ -233,8 +296,6 @@ export const ResumePage: React.FC<ResumePageProps> = ({
 
   // View 1: Specific Resume Workspace
   if (activeResume) {
-    const pdfUrl = resumeApi.getResumePdfUrl(activeResume.id, false);
-    const pdfDownloadUrl = resumeApi.getResumePdfUrl(activeResume.id, true);
     const jobTitle = activeJob?.title || activeResume.target_title || 'Vị trí Ứng tuyển';
     const companyName = activeJob?.company_name || activeResume.cover_letter?.company_name || 'Công ty Tuyển dụng';
     const monogram = getCompanyMonogram(companyName);
@@ -246,7 +307,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
         <Card className="app-hero-card p-4 sm:p-5 border-l-4 border-l-primary bg-gradient-to-br from-surface to-surface-2">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex items-start gap-3.5 min-w-0 flex-1">
-              <div className="w-12 h-12 rounded-lg bg-primary text-white text-sm font-bold flex items-center justify-center flex-shrink-0 shadow-subtle">
+              <div className="w-12 h-12 rounded-lg bg-primary text-on-primary text-sm font-bold flex items-center justify-center flex-shrink-0 shadow-subtle">
                 {monogram}
               </div>
               <div className="min-w-0 flex-1">
@@ -287,23 +348,110 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                   <span>Xem JD</span>
                 </Button>
               )}
-              <a
-                href={pdfDownloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() =>
+                  handleDownloadPdf(
+                    activeResume.id,
+                    resumeApi.buildResumePdfFilename(
+                      `Resume_${activeResume.target_title || jobTitle}_${companyName}`
+                    )
+                  )
+                }
                 className="app-btn-primary inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium rounded-md"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Tải PDF CV</span>
-              </a>
+              </button>
             </div>
           </div>
         </Card>
 
-        {/* Workspace Navigation Tabs */}
+                {/* Workspace Navigation / Split View */}
         <div className="space-y-4">
-          <Tabs value={workspaceTab} onValueChange={(v: string) => setWorkspaceTab(v as typeof workspaceTab)}>
-            <TabsList className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex">
+          {isDesktop ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-h-[700px]">
+              {/* Left: LaTeX editor */}
+              <Card className="flex flex-col min-h-0">
+                <CardHeader>
+                  <CardTitle>Mã nguồn LaTeX</CardTitle>
+                  <CardDescription>
+                    Chỉnh sửa trực tiếp và nhấn <strong>Lưu &amp; Biên dịch</strong> để cập nhật lại tệp PDF.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex-1 min-h-0 space-y-3 overflow-hidden">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-xs text-text-secondary">
+                      Bạn có thể chỉnh sửa trực tiếp mã nguồn LaTeX bên dưới.
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="xs" onClick={handleCopyLatex} icon={<Copy className="w-3.5 h-3.5" />}>
+                        <span>Sao chép TeX</span>
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="xs"
+                        onClick={handleSaveAndRecompile}
+                        loading={savingLatex}
+                        icon={<RefreshCw className="w-3.5 h-3.5" />}
+                      >
+                        <span>Lưu &amp; Biên dịch PDF</span>
+                      </Button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={22}
+                    value={latexDraft}
+                    onChange={(e) => setLatexDraft(e.target.value)}
+                    className="app-terminal w-full min-h-[400px] p-4 font-mono text-xs sm:text-sm rounded-lg focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed shadow-inner"
+                    spellCheck={false}
+                  />
+                </CardContent>
+              </Card>
+              {/* Right: PDF preview */}
+              <Card className="p-0 overflow-hidden bg-surface-muted flex flex-col min-h-0">
+                <div className="w-full h-11 px-4 bg-surface border-b border-border flex items-center justify-between text-xs text-text-secondary">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-text-primary">Bản in chuẩn ATS 1 Trang</span>
+                    <span className="text-text-muted">• pdflatex Engine</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!pdfPreviewUrl}
+                    onClick={() => {
+                      if (pdfPreviewUrl) window.open(pdfPreviewUrl, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="text-primary hover:underline font-medium inline-flex items-center gap-1 disabled:opacity-50 disabled:no-underline disabled:cursor-not-allowed"
+                  >
+                    <span>Mở tệp gốc</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="flex-1 min-h-0 relative w-full">
+                  {pdfPreviewUrl ? (
+                    <iframe
+                      src={pdfPreviewUrl}
+                      title="Bản xem trước PDF CV"
+                      className="app-pdf-frame w-full h-full border-none"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-text-muted">
+                      {pdfPreviewLoading ? (
+                        <>
+                          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+                          <span className="text-xs font-medium">Đang tải bản xem trước PDF...</span>
+                        </>
+                      ) : (
+                        <span className="text-xs font-medium">Chưa thể hiển thị bản xem trước PDF.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Card>
+            </div>
+          ) : (
+            <Tabs value={workspaceTab} onValueChange={(v: string) => setWorkspaceTab(v as typeof workspaceTab)}>
+              <TabsList className="flex flex-nowrap gap-1 overflow-x-auto pb-1">
               <TabsTrigger value="preview" className="gap-1.5 text-xs sm:text-sm">
                 <Eye className="w-3.5 h-3.5" />
                 <span>Bản xem PDF</span>
@@ -321,37 +469,48 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                 <span>Cover Letter</span>
               </TabsTrigger>
             </TabsList>
-
-            {/* Tab 1: PDF Preview */}
-            <TabsContent value="preview" className="mt-4">
+              <TabsContent value="preview" className="mt-4">
               <Card className="p-0 overflow-hidden bg-surface-muted flex flex-col items-center">
                 <div className="w-full h-11 px-4 bg-surface border-b border-border flex items-center justify-between text-xs text-text-secondary">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-text-primary">Bản in chuẩn ATS 1 Trang</span>
                     <span className="text-text-muted">• pdflatex Engine</span>
                   </div>
-                  <a
-                    href={pdfDownloadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary hover:underline font-medium inline-flex items-center gap-1"
+                  <button
+                    type="button"
+                    disabled={!pdfPreviewUrl}
+                    onClick={() => {
+                      if (pdfPreviewUrl) window.open(pdfPreviewUrl, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="text-primary hover:underline font-medium inline-flex items-center gap-1 disabled:opacity-50 disabled:no-underline disabled:cursor-not-allowed"
                   >
                     <span>Mở tệp gốc</span>
                     <ExternalLink className="w-3 h-3" />
-                  </a>
+                  </button>
                 </div>
-                <div className="w-full h-[680px]">
-                  <iframe
-                    src={pdfUrl}
-                    title="Bản xem trước PDF CV"
-                    className="app-pdf-frame w-full h-full border-none"
-                  />
+                <div className="w-full h-[680px] relative">
+                  {pdfPreviewUrl ? (
+                    <iframe
+                      src={pdfPreviewUrl}
+                      title="Bản xem trước PDF CV"
+                      className="app-pdf-frame w-full h-full border-none"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-text-muted">
+                      {pdfPreviewLoading ? (
+                        <>
+                          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+                          <span className="text-xs font-medium">Đang tải bản xem trước PDF...</span>
+                        </>
+                      ) : (
+                        <span className="text-xs font-medium">Chưa thể hiển thị bản xem trước PDF.</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </Card>
             </TabsContent>
-
-            {/* Tab 2: LaTeX Code Editor */}
-            <TabsContent value="latex" className="mt-4 space-y-3">
+              <TabsContent value="latex" className="mt-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-xs text-text-secondary">
                   Bạn có thể chỉnh sửa trực tiếp mã nguồn LaTeX bên dưới và nhấn{' '}
@@ -381,9 +540,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                 spellCheck={false}
               />
             </TabsContent>
-
-            {/* Tab 3: Evidence Map */}
-            <TabsContent value="evidence" className="mt-4 space-y-3">
+              <TabsContent value="evidence" className="mt-4 space-y-3">
               <div className="p-3 bg-primary-50 border border-primary-200 rounded-lg text-xs text-primary-800 leading-relaxed">
                 <strong>Bảo chứng Fact-Checking:</strong> Mọi bullet point và claim trong CV đều được đối soát với
                 hồ sơ gốc của ứng viên để đảm bảo <strong>không có ảo giác (Zero Hallucination)</strong>.
@@ -440,9 +597,7 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                 />
               )}
             </TabsContent>
-
-            {/* Tab 4: Cover Letter */}
-            <TabsContent value="coverletter" className="mt-4 space-y-4">
+              <TabsContent value="coverletter" className="mt-4 space-y-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="text-xs text-text-secondary">
                   Thư xin việc được cá nhân hóa đồng nhất với tin tuyển dụng của công ty.
@@ -468,8 +623,10 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                 />
               )}
             </TabsContent>
-          </Tabs>
+            </Tabs>
+          )}
         </div>
+
 
         <Dialog open={!!pendingDeleteId} onOpenChange={(open) => !deleting && !open && setPendingDeleteId(null)}>
           <DialogContent size="sm">
@@ -525,7 +682,6 @@ export const ResumePage: React.FC<ResumePageProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {resumes.map((item) => {
-            const pdfDownloadUrl = resumeApi.getResumePdfUrl(item.id, true);
             const title = item.target_title || item.job?.title || 'Vị trí Ứng tuyển';
             const company = item.job?.company_name || 'Công ty Tuyển dụng';
             const monogram = getCompanyMonogram(company);
@@ -594,16 +750,20 @@ export const ResumePage: React.FC<ResumePageProps> = ({
                     >
                       Mở Workspace
                     </Button>
-                    <a
-                      href={pdfDownloadUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDownloadPdf(
+                          item.id,
+                          resumeApi.buildResumePdfFilename(`Resume_${title}_${company}`)
+                        );
+                      }}
                       className="p-1.5 rounded border border-border text-text-muted hover:text-primary hover:bg-surface-2 transition-colors"
                       title="Tải PDF"
                     >
                       <Download className="w-3.5 h-3.5" />
-                    </a>
+                    </button>
                     <button
                       onClick={(e) => handleDeleteResume(item.id, e)}
                       className="p-1.5 rounded border border-border text-text-muted hover:text-danger hover:bg-danger-50 transition-colors"

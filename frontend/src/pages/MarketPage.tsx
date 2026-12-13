@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { MetricCardSkeleton, Skeleton } from '../components/ui/skeleton';
 import { getMarketFilters, getMarketTab } from '../api/market.api';
 import type { FilterOption, Granularity, MarketFilters, MarketQuery, MarketResponses, MarketTab, SkillsOptions } from '../types/market';
 import { useMarketQuery } from './market/useMarketQuery';
@@ -129,6 +130,21 @@ function MarketView<K extends MarketTab>({ tab, query, revision, children }: { t
   const key = `${tab}:${revision}:${retry}:${JSON.stringify(query)}`;
   const state = useMarketQuery(key, signal => getMarketTab(tab, query, signal));
   if (state.error) return <Card className="space-y-3 p-5" role="alert"><p className="text-sm text-danger-700">{state.error}</p><Button variant="outline" size="sm" onClick={() => setRetry(r => r + 1)}>Thử lại</Button></Card>;
-  if (!state.data) return <p role="status" className="p-5 text-sm text-text-secondary">Đang tải dữ liệu thị trường…</p>;
+  if (!state.data) {
+    return (
+      <div role="status" aria-label="Đang tải dữ liệu thị trường" className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <MetricCardSkeleton />
+          <MetricCardSkeleton />
+          <MetricCardSkeleton />
+          <MetricCardSkeleton />
+        </div>
+        <Card className="p-5 space-y-3">
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-44 w-full" />
+        </Card>
+      </div>
+    );
+  }
   return <>{children(state.data)}<Notice meta={state.data.meta} /></>;
 }

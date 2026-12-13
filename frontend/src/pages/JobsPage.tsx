@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { extractErrorMessage } from '../api/client';
 import * as jobsApi from '../api/jobs.api';
 import { Job, JobFilterParams, JobFiltersResponse } from '../types/job';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -17,6 +19,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Briefcase,
+  Bookmark,
 } from 'lucide-react';
 
 export interface JobsPageProps {
@@ -28,12 +31,43 @@ export interface JobsPageProps {
 
 const PAGE_SIZE = 12;
 
+type Tab = 'all' | 'saved';
+type Sort = 'newest' | 'salary_desc' | 'match_score';
+
+const SORT_OPTIONS: { value: Sort; label: string }[] = [
+  { value: 'newest', label: 'Mới nhất' },
+  { value: 'salary_desc', label: 'Lương cao nhất' },
+  { value: 'match_score', label: 'Độ phù hợp cao nhất' },
+];
+
+function readSearchParams() {
+  const s = new URLSearchParams(window.location.search);
+  const page = Math.max(1, parseInt(s.get('page') || '1', 10) || 1);
+  return {
+    tab: (s.get('tab') as Tab) || 'all',
+    sort: (s.get('sort') as Sort) || 'newest',
+    keyword: s.get('q') || '',
+    work_mode: s.get('work_mode') || '',
+    level: s.get('level') || '',
+    source: s.get('source') || '',
+    location: s.get('location') || '',
+    page,
+  };
+}
+
+function writeSearchParams(next: URLSearchParams) {
+  const pathname = window.location.pathname;
+  const qs = next.toString();
+  window.history.replaceState(null, '', qs ? `${pathname}?${qs}` : pathname);
+}
+
 export const JobsPage: React.FC<JobsPageProps> = ({
   refreshKey = 0,
   onOpenJobDetail,
   onOpenManualIngest,
   onOpenScanner,
 }) => {
+  const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
 
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -55,63 +89,152 @@ export const JobsPage: React.FC<JobsPageProps> = ({
     let active = true;
     jobsApi.getJobFilters().then(data => {
       if (active) setCatalog(data);
-    }).catch((err: Error) => {
-      if (active) showToast(`Không thể tải bộ lọc: ${err.message}`, 'error');
+    }).catch((err: unknown) => {
+      if (active) showToast(`Không thể tải bộ lọc: ${extractErrorMessage(err)}`, 'error');
     });
     return () => { active = false; };
   }, [showToast]);
 
-  // Filters state
-  const [keyword, setKeyword] = useState('');
-  const [debouncedKeyword, setDebouncedKeyword] = useState('');
-  const [workMode, setWorkMode] = useState('');
-  const [level, setLevel] = useState('');
-  const [source, setSource] = useState('');
-  const [location, setLocation] = useState('');
+  // Filters state (initialized lazily from URL so F5 keeps filters without mount overwrite)
+  const [initialParams] = useState(() => readSearchParams());
+  const [tab, setTab] = useState<Tab>(initialParams.tab);
+  const [sort, setSort] = useState<Sort>(initialParams.sort);
+  const [keyword, setKeyword] = useState(initialParams.keyword);
+  const [debouncedKeyword, setDebouncedKeyword] = useState(initialParams.keyword);
+  const [workMode, setWorkMode] = useState(initialParams.work_mode);
+  const [level, setLevel] = useState(initialParams.level);
+  const [source, setSource] = useState(initialParams.source);
+  const [location, setLocation] = useState(initialParams.location);
 
-  // Mobile filters drawer
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
-
-  // Debounce search input (350ms)
   useEffect(() => {
+    setPage(initialParams.page);
+  }, [initialParams.page]);
+
+  // Debounce search input (350ms) — only reset page when keyword actually changes
+  useEffect(() => {
+    if (keyword === debouncedKeyword) return;
     const handler = setTimeout(() => {
       setDebouncedKeyword(keyword);
       setPage(1);
     }, 350);
     return () => clearTimeout(handler);
-  }, [keyword]);
+  }, [keyword, debouncedKeyword]);
+
+  // Push every filter/tab/sort/page change to URL (replaceState, no history noise)
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (tab !== 'all') next.set('tab', tab);
+    if (sort !== 'newest') next.set('sort', sort);
+    if (keyword) next.set('q', keyword);
+    if (workMode) next.set('work_mode', workMode);
+    if (level) next.set('level', level);
+    if (source) next.set('source', source);
+    if (location) next.set('location', location);
+    next.set('page', String(page));
+    writeSearchParams(next);
+  }, [tab, sort, keyword, workMode, level, source, location, page]);
+
+  // Restore filters on browser back/forward (popstate)
+  useEffect(() => {
+    const onPopState = () => {
+      const p = readSearchParams();
+      setTab(p.tab);
+      setSort(p.sort);
+      setKeyword(p.keyword);
+      setDebouncedKeyword(p.keyword);
+      setWorkMode(p.work_mode);
+      setLevel(p.level);
+      setSource(p.source);
+      setLocation(p.location);
+      setPage(p.page);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const activeFiltersCount = [workMode, level, source, location].filter(Boolean).length;
+
+  // Mobile filters drawer
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    const params: JobFilterParams = {
-      keyword: debouncedKeyword.trim() || undefined,
-      work_mode: workMode || undefined,
-      level: level || undefined,
-      source: source || undefined,
-      location: location || undefined,
-      page,
-      page_size: PAGE_SIZE,
-    };
-    jobsApi.getJobs(params).then(res => {
-      if (!active) return;
-      setJobs(res.items);
-      setTotal(res.total);
-      const lastPage = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-      if (page > lastPage) setPage(lastPage);
-    }).catch((err: Error) => {
-      if (active) {
-        setJobs([]);
-        setTotal(0);
-        showToast(`Không thể tải danh sách việc làm: ${err.message}`, 'error');
+    const load = async () => {
+      if (tab === 'saved') {
+        if (!isAuthenticated) {
+          if (active) { setJobs([]); setTotal(0); setLoading(false); }
+          return;
+        }
+        try {
+          const saved = await jobsApi.getSavedJobs();
+          if (!active) return;
+          setJobs(saved.map(s => s.job).filter(Boolean));
+          setTotal(saved.length);
+        } catch (err: unknown) {
+          if (active) {
+            setJobs([]);
+            setTotal(0);
+            showToast(`Không thể tải danh sách đã lưu: ${extractErrorMessage(err)}`, 'error');
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
+        return;
       }
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+      const params: JobFilterParams = {
+        keyword: debouncedKeyword.trim() || undefined,
+        work_mode: workMode || undefined,
+        level: level || undefined,
+        source: source || undefined,
+        location: location || undefined,
+        page,
+        page_size: PAGE_SIZE,
+      };
+      jobsApi.getJobs(params).then(res => {
+        if (!active) return;
+        setJobs(res.items);
+        setTotal(res.total);
+        const lastPage = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+        if (page > lastPage) setPage(lastPage);
+      }).catch((err: unknown) => {
+        if (active) {
+          setJobs([]);
+          setTotal(0);
+          showToast(`Không thể tải danh sách việc làm: ${extractErrorMessage(err)}`, 'error');
+        }
+      }).finally(() => {
+        if (active) setLoading(false);
+      });
+    };
+    load();
     return () => { active = false; };
-  }, [debouncedKeyword, workMode, level, source, location, page, refreshKey, showToast]);
+  }, [debouncedKeyword, workMode, level, source, location, page, tab, refreshKey, isAuthenticated, showToast]);
+
+  const displayJobs = useMemo(() => {
+    const list = [...jobs];
+    if (sort === 'salary_desc') {
+      list.sort((a, b) => {
+        const sa = Math.max(a.max_salary ?? a.min_salary ?? -1, -1);
+        const sb = Math.max(b.max_salary ?? b.min_salary ?? -1, -1);
+        return sb - sa;
+      });
+    } else if (sort === 'match_score') {
+      // Danh sách tin công không chứa điểm so khớp per-tin; giữ thứ tự mới nhất làm fallback.
+      list.sort((a, b) => {
+        const da = new Date(a.posted_at || a.created_at || 0).getTime();
+        const db = new Date(b.posted_at || b.created_at || 0).getTime();
+        return db - da;
+      });
+    } else {
+      list.sort((a, b) => {
+        const da = new Date(a.posted_at || a.created_at || 0).getTime();
+        const db = new Date(b.posted_at || b.created_at || 0).getTime();
+        return db - da;
+      });
+    }
+    return list;
+  }, [jobs, sort]);
 
   const handleResetFilters = () => {
     setKeyword('');
@@ -153,34 +276,81 @@ export const JobsPage: React.FC<JobsPageProps> = ({
 
       {/* Filter Bar */}
       <div className="p-3.5 bg-surface border border-border rounded-lg shadow-card space-y-3">
-        <div className="flex items-center gap-2.5">
-          {/* Main search input */}
-          <div className="flex-1">
-            <Input
-              type="text"
-              placeholder="Tìm theo chức danh, công ty hoặc kỹ năng (Golang, Python, React, AWS)..."
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              icon={<Search className="w-4 h-4 text-text-muted" />}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            {/* Main search input */}
+            <div className="flex-1 min-w-0">
+              <Input
+                type="text"
+                placeholder="Tìm theo chức danh, công ty hoặc kỹ năng (Golang, Python, React, AWS)..."
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                icon={<Search className="w-4 h-4 text-text-muted" />}
+              />
+            </div>
+
+            {/* Sort dropdown */}
+            <Select
+              aria-label="Sắp xếp theo"
+              value={sort}
+              onChange={(e) => { setSort(e.target.value as Sort); setPage(1); }}
+              options={SORT_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
+              className="max-w-[170px] shrink-0"
             />
+
+            {/* Tab toggle: Tất cả / Đã lưu */}
+            <div className="inline-flex items-center border border-border rounded-md bg-surface overflow-hidden shrink-0">
+              <Button
+                variant={tab === 'all' ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => { setTab('all'); setPage(1); }}
+                className="px-3 text-xs"
+              >
+                <span>Tất cả</span>
+              </Button>
+              <Button
+                variant={tab === 'saved' ? 'primary' : 'outline'}
+                size="sm"
+                disabled={!isAuthenticated}
+                onClick={() => { setTab('saved'); setPage(1); }}
+                className="px-3 text-xs"
+              >
+                <Bookmark className="w-3.5 h-3.5 mr-1.5" />
+                <span>Đã lưu</span>
+              </Button>
+            </div>
+
+            {/* Mobile Filter Sheet Trigger */}
+            <div className="sm:hidden flex-shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setMobileFilterOpen(true)}
+                className="gap-1.5"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Lọc</span>
+                {activeFiltersCount > 0 && (
+                  <span className="w-4 h-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </Button>
+            </div>
           </div>
 
-          {/* Mobile Filter Sheet Trigger */}
-          <div className="sm:hidden flex-shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setMobileFilterOpen(true)}
-              className="gap-1.5"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Lọc</span>
-              {activeFiltersCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </Button>
+          <div className="w-full sm:w-auto flex justify-end">
+            {(activeFiltersCount > 0 || keyword) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="w-auto text-xs text-text-muted hover:text-text-primary gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Đặt lại</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -294,11 +464,13 @@ export const JobsPage: React.FC<JobsPageProps> = ({
               <JobCardSkeleton key={i} />
             ))}
         </div>
-      ) : jobs.length === 0 ? (
+      ) : displayJobs.length === 0 ? (
         <EmptyState
           icon={<Briefcase className="w-6 h-6 text-text-muted" />}
-          title="Không tìm thấy tin tuyển dụng phù hợp"
-          description="Hãy thử thay đổi từ khóa, xóa bớt điều kiện lọc hoặc quét thêm tin mới từ các sàn đối tác."
+          title={tab === 'saved' ? 'Chưa có tin tuyển dụng nào được lưu' : 'Không tìm thấy tin tuyển dụng phù hợp'}
+          description={tab === 'saved'
+            ? 'Lưu các tin quan tâm từ chi tiết công việc, sau đó quay lại đây để xem lại.'
+            : 'Hãy thử thay đổi từ khóa, xóa bớt điều kiện lọc hoặc quét thêm tin mới từ các sàn đối tác.'}
           action={
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={handleResetFilters}>
@@ -314,27 +486,29 @@ export const JobsPage: React.FC<JobsPageProps> = ({
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {jobs.map((job) => (
+          {displayJobs.map((job) => (
             <JobCard key={job.id} job={job} onOpenDetail={onOpenJobDetail} />
           ))}
         </div>
       )}
-      <nav aria-label="Phân trang việc làm" className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-text-muted">
-          {total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} / {total.toLocaleString('vi-VN')} tin
-        </p>
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage(page - 1)} aria-label="Trang trước">Trước</Button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, index) =>
-            Math.max(1, Math.min(page - 2, totalPages - 4)) + index
-          ).map(number => (
-            <Button key={number} variant={number === page ? 'primary' : 'outline'} size="sm"
-              aria-label={`Trang ${number}`} aria-current={number === page ? 'page' : undefined}
-              disabled={loading} onClick={() => setPage(number)}>{number}</Button>
-          ))}
-          <Button variant="outline" size="sm" disabled={loading || page >= totalPages} onClick={() => setPage(page + 1)} aria-label="Trang sau">Sau</Button>
-        </div>
-      </nav>
+      {tab === 'all' && (
+        <nav aria-label="Phân trang việc làm" className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-sm text-text-muted">
+            {total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} / {total.toLocaleString('vi-VN')} tin
+          </p>
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage(page - 1)} aria-label="Trang trước">Trước</Button>
+            {Array.from({ length: Math.min(5, totalPages) }, (_, index) =>
+              Math.max(1, Math.min(page - 2, totalPages - 4)) + index
+            ).map(number => (
+              <Button key={number} variant={number === page ? 'primary' : 'outline'} size="sm"
+                aria-label={`Trang ${number}`} aria-current={number === page ? 'page' : undefined}
+                disabled={loading} onClick={() => setPage(number)}>{number}</Button>
+            ))}
+            <Button variant="outline" size="sm" disabled={loading || page >= totalPages} onClick={() => setPage(page + 1)} aria-label="Trang sau">Sau</Button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

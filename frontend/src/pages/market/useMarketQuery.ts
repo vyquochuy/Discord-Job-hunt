@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { extractErrorMessage } from '../../api/client';
 
 // No cache: changing the runtime API base must never reuse another server's data.
 export function useMarketQuery<T>(key: string, load: (signal: AbortSignal) => Promise<T>) {
@@ -10,7 +11,9 @@ export function useMarketQuery<T>(key: string, load: (signal: AbortSignal) => Pr
     load(controller.signal).then(data => {
       if (active) setState({ key, data });
     }).catch(error => {
-      if (active && !controller.signal.aborted) setState({ key, error: error instanceof Error ? error.message : 'Không thể tải dữ liệu.' });
+      if (active && !controller.signal.aborted) {
+        setState({ key, error: extractErrorMessage(error, 'Không thể tải dữ liệu.') });
+      }
     });
     return () => { active = false; controller.abort(); };
     // The serialized key describes every request input; inline loaders are intentional.

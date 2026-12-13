@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { extractErrorMessage } from '../api/client';
 import * as matchesApi from '../api/matches.api';
 import { TopRecommendation } from '../types/match';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -21,13 +22,15 @@ import {
 export interface RecommendationsPageProps {
   onOpenJobDetail: (jobId: string) => void;
   onOpenScanner: () => void;
+  onNavigateToProfile?: () => void;
 }
 
 export const RecommendationsPage: React.FC<RecommendationsPageProps> = ({
   onOpenJobDetail,
   onOpenScanner,
+  onNavigateToProfile,
 }) => {
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, isSuperuser, openAuthModal } = useAuth();
   const { showToast } = useToast();
 
   const [recommendations, setRecommendations] = useState<TopRecommendation[]>([]);
@@ -44,8 +47,7 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = ({
       const recs = await matchesApi.getTopRecommendations(30);
       setRecommendations(recs || []);
     } catch (err: unknown) {
-      const e = err as Error;
-      showToast(`Không thể tải bảng đề xuất: ${e.message}`, 'error');
+      showToast(`Không thể tải bảng đề xuất: ${extractErrorMessage(err)}`, 'error');
     } finally {
       setLoading(false);
     }
@@ -61,7 +63,7 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = ({
         title="Đề xuất việc làm phù hợp"
         description="Phân tích mức độ phù hợp dựa trên thuật toán 7 chỉ số tất định (Deterministic 7-Signal Matching Engine) và bộ lọc điều kiện cứng."
         actions={
-          isAuthenticated && (
+          isAuthenticated && isSuperuser && (
             <Button
               variant="primary"
               size="sm"
@@ -109,16 +111,30 @@ export const RecommendationsPage: React.FC<RecommendationsPageProps> = ({
         <EmptyState
           icon={<Sparkles className="w-6 h-6 text-text-muted" />}
           title="Chưa có dữ liệu bảng xếp hạng đề xuất"
-          description="Hãy chạy tiến trình quét tin tuyển dụng để hệ thống đối soát dữ liệu hồ sơ và tạo danh sách tương thích cao nhất."
+          description={
+            isSuperuser
+              ? 'Hãy chạy tiến trình quét tin tuyển dụng để hệ thống đối soát dữ liệu hồ sơ và tạo danh sách tương thích cao nhất.'
+              : 'Hãy hoàn thiện hồ sơ ứng viên hoặc tải lên CV để hệ thống đối soát dữ liệu và tạo danh sách đề xuất phù hợp.'
+          }
           action={
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={onOpenScanner}
-              icon={<Search className="w-3.5 h-3.5" />}
-            >
-              <span>Quét tin tuyển dụng ngay</span>
-            </Button>
+            isSuperuser ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={onOpenScanner}
+                icon={<Search className="w-3.5 h-3.5" />}
+              >
+                <span>Quét tin tuyển dụng ngay</span>
+              </Button>
+            ) : onNavigateToProfile ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={onNavigateToProfile}
+              >
+                <span>Hoàn thiện hồ sơ / Tải lên CV</span>
+              </Button>
+            ) : undefined
           }
         />
       ) : (

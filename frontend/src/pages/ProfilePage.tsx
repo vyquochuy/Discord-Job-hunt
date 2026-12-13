@@ -15,6 +15,7 @@ import {
   RefreshCw,
   LogIn,
   Loader2,
+  X,
 } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
@@ -40,6 +41,16 @@ export const ProfilePage: React.FC = () => {
   const [targetLocations, setTargetLocations] = useState('');
   const [summary, setSummary] = useState('');
 
+  // Synced skills / projects / experiences (editable inline, single source of truth)
+  const [skills, setSkills] = useState<string[]>([]);
+  const [projects, setProjects] = useState<NonNullable<CandidateProfile['projects']>>([]);
+  const [experiences, setExperiences] = useState<NonNullable<CandidateProfile['experiences']>>([]);
+  const [newSkill, setNewSkill] = useState('');
+  const [editingProjIdx, setEditingProjIdx] = useState<number | null>(null);
+  const [projDraft, setProjDraft] = useState<{ name: string; role?: string; description?: string } | null>(null);
+  const [editingExpIdx, setEditingExpIdx] = useState<number | null>(null);
+  const [expDraft, setExpDraft] = useState<{ company: string; role: string; start_date?: string; end_date?: string; description?: string } | null>(null);
+
   const fetchProfile = useCallback(async () => {
     if (!isAuthenticated) {
       setLoading(false);
@@ -57,6 +68,9 @@ export const ProfilePage: React.FC = () => {
       setSummary(data.summary || '');
       setTargetRoles((data.target_roles || []).join(', '));
       setTargetLocations((data.target_locations || []).join(', '));
+      setSkills((data.skills || []).map((s) => s.name));
+      setProjects(data.projects || []);
+      setExperiences(data.experiences || []);
     } catch (err: unknown) {
       const e = err as Error;
       showToast(`Không thể tải hồ sơ: ${e.message}`, 'error');
@@ -88,6 +102,9 @@ export const ProfilePage: React.FC = () => {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
+        skills: skills.map((name) => ({ name })),
+        projects,
+        experiences,
       };
 
       await profileApi.updateProfile(payload);
@@ -120,6 +137,11 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleFileUpload = async (file: File) => {
+    const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+    if (file.size > MAX_FILE_SIZE) {
+      showToast('File quá lớn. Vui lòng chọn file nhỏ hơn 10MB.', 'error');
+      return;
+    }
     setUploading(true);
     try {
       showToast(`Đang trích xuất nội dung từ ${file.name}...`, 'info');
@@ -251,7 +273,7 @@ export const ProfilePage: React.FC = () => {
                       Kéo thả tệp tin hồ sơ hoặc nhấn vào đây để tải lên
                     </p>
                     <p className="text-xs text-text-muted">
-                      Định dạng hỗ trợ: <strong className="text-text-secondary">.PDF, .TeX, .YAML, .MD, .TXT</strong> (Tối đa 15MB)
+                      Định dạng hỗ trợ: <strong className="text-text-secondary">.PDF, .TeX, .YAML, .MD, .TXT</strong> (Tối đa 10MB)
                     </p>
                   </div>
                 )}
@@ -359,61 +381,221 @@ export const ProfilePage: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Kỹ năng đã trích xuất ({profileData.skills?.length || 0})</CardTitle>
+                  <CardTitle>Kỹ năng đã trích xuất ({skills.length})</CardTitle>
                   <CardDescription>
-                    Danh sách kỹ năng lưu trong PostgreSQL dùng cho thuật toán so khớp 7 chỉ số.
+                    Danh sách kỹ năng lưu trong PostgreSQL dùng cho thuật toán so khớp 7 chỉ số. Thêm/xóa trực tiếp bên dưới.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {profileData.skills && profileData.skills.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {profileData.skills.map((sk, idx) => (
-                        <span
-                          key={`${sk.name}-${idx}`}
-                          className="text-xs px-2.5 py-1 rounded-md bg-surface-2 border border-border text-text-primary font-medium"
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {skills.map((skill, idx) => (
+                      <span
+                        key={`skill-${idx}`}
+                        className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-surface-2 border border-border text-text-primary font-medium"
+                      >
+                        {skill}
+                        <button
+                          type="button"
+                          onClick={() => setSkills((prev) => prev.filter((_, i) => i !== idx))}
+                          className="w-3 h-3 rounded-full border border-border text-text-muted hover:bg-danger hover:text-white hover:border-danger transition-colors"
+                          aria-label={`Xóa kỹ năng ${skill}`}
                         >
-                          {sk.name}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-text-muted">Chưa có kỹ năng nào. Hãy tải lên CV để hệ thống trích xuất.</p>
-                  )}
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                    {skills.length === 0 && (
+                      <p className="text-xs text-text-muted">Chưa có kỹ năng nào. Hãy tải lên CV hoặc nhập thủ công.</p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Nhập kỹ năng (ví dụ: TypeScript, AWS, Docker)..."
+                      value={newSkill}
+                      onChange={(e) => setNewSkill(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const name = newSkill.trim();
+                          if (name && !skills.includes(name)) setSkills((prev) => [...prev, name]);
+                          setNewSkill('');
+                        }
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const name = newSkill.trim();
+                        if (name && !skills.includes(name)) setSkills((prev) => [...prev, name]);
+                        setNewSkill('');
+                      }}
+                    >
+                      Thêm
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Dự án & Kinh nghiệm ({(profileData.projects?.length || 0) + (profileData.experiences?.length || 0)})</CardTitle>
+                  <CardTitle>
+                    Dự án &amp; Kinh nghiệm ({projects.length + experiences.length})
+                  </CardTitle>
                   <CardDescription>
-                    Bằng chứng thực tế dùng làm nguồn chống ảo giác khi tạo thiết kế CV.
+                    Bằng chứng thực tế dùng làm nguồn chống ảo giác khi tạo thiết kế CV. Nhấn "Sửa" để chỉnh sửa inline.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {profileData.projects && profileData.projects.length > 0 ? (
-                    profileData.projects.map((proj, idx) => (
-                      <div key={`proj-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-1">
-                        <div className="text-sm font-semibold text-text-primary">{proj.name}</div>
-                        {proj.role && <div className="text-xs text-primary font-medium">{proj.role}</div>}
-                        {proj.description && (
-                          <p className="text-xs text-text-secondary line-clamp-2">{proj.description}</p>
-                        )}
-                      </div>
-                    ))
-                  ) : null}
-                  {profileData.experiences && profileData.experiences.length > 0 ? (
-                    profileData.experiences.map((exp, idx) => (
-                      <div key={`exp-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-1">
-                        <div className="text-sm font-semibold text-text-primary">
-                          {exp.role} — {exp.company}
-                        </div>
-                        {exp.description && (
-                          <p className="text-xs text-text-secondary line-clamp-2">{exp.description}</p>
-                        )}
-                      </div>
-                    ))
-                  ) : null}
-                  {!(profileData.projects?.length || profileData.experiences?.length) && (
+                  <div className="space-y-2">
+                    <h5 className="text-xs font-semibold text-text-primary uppercase tracking-wider">Dự án</h5>
+                    {projects.length > 0 ? (
+                      projects.map((proj, idx) => {
+                        const editing = editingProjIdx === idx;
+                        return (
+                          <div key={`proj-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-2">
+                            {editing ? (
+                              <div className="space-y-2">
+                                <Input
+                                  value={projDraft?.name ?? proj.name}
+                                  onChange={(e) => setProjDraft({ ...projDraft!, name: e.target.value })}
+                                  placeholder="Tên dự án"
+                                />
+                                <Input
+                                  value={projDraft?.role ?? proj.role ?? ''}
+                                  onChange={(e) => setProjDraft({ ...projDraft!, role: e.target.value })}
+                                  placeholder="Vai trò"
+                                />
+                                <textarea
+                                  value={projDraft?.description ?? proj.description ?? ''}
+                                  onChange={(e) => setProjDraft({ ...projDraft!, description: e.target.value })}
+                                  rows={2}
+                                  className="w-full p-2 bg-surface border border-border rounded text-xs text-text-primary"
+                                  placeholder="Mô tả"
+                                />
+                                <div className="flex gap-2">
+                                  <Button size="xs" variant="primary" onClick={() => {
+                                    const next = [...projects];
+                                    next[idx] = { ...proj, ...projDraft! };
+                                    setProjects(next);
+                                    setEditingProjIdx(null);
+                                  }}>
+                                    Lưu
+                                  </Button>
+                                  <Button size="xs" variant="outline" onClick={() => {
+                                    setProjDraft(null);
+                                    setEditingProjIdx(null);
+                                  }}>
+                                    Hủy
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-semibold text-text-primary truncate">{proj.name}</div>
+                                    {proj.role && <div className="text-xs text-primary font-medium">{proj.role}</div>}
+                                  </div>
+                                  <Button size="xs" onClick={() => {
+                                    setProjDraft({ name: proj.name, role: proj.role ?? '', description: proj.description ?? '' });
+                                    setEditingProjIdx(idx);
+                                  }}>
+                                    Sửa
+                                  </Button>
+                                </div>
+                                {proj.description && <p className="text-xs text-text-secondary line-clamp-2">{proj.description}</p>}
+                              </>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="text-xs text-text-muted">Chưa có dự án nào.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 pt-3 border-t border-border">
+                    <h5 className="text-xs font-semibold text-text-primary uppercase tracking-wider">Kinh nghiệm làm việc</h5>
+                    {experiences.length > 0 ? (
+                      experiences.map((exp, idx) => {
+                        const editing = editingExpIdx === idx;
+                        return (
+                          <div key={`exp-${idx}`} className="p-3 rounded-lg bg-surface-2 border border-border space-y-2">
+                            {editing ? (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <Input
+                                    value={expDraft?.company ?? exp.company}
+                                    onChange={(e) => setExpDraft({ ...expDraft!, company: e.target.value })}
+                                    placeholder="Công ty"
+                                  />
+                                  <Input
+                                    value={expDraft?.role ?? exp.role}
+                                    onChange={(e) => setExpDraft({ ...expDraft!, role: e.target.value })}
+                                    placeholder="Vai trò"
+                                  />
+                                </div>
+                                <Input
+                                  value={expDraft?.start_date ?? exp.start_date ?? ''}
+                                  onChange={(e) => setExpDraft({ ...expDraft!, start_date: e.target.value })}
+                                  placeholder="Ngày bắt đầu"
+                                />
+                                <Input
+                                  value={expDraft?.end_date ?? exp.end_date ?? ''}
+                                  onChange={(e) => setExpDraft({ ...expDraft!, end_date: e.target.value })}
+                                  placeholder="Ngày kết thúc (trống nếu hiện tại)"
+                                />
+                                <textarea
+                                  value={expDraft?.description ?? exp.description ?? ''}
+                                  onChange={(e) => setExpDraft({ ...expDraft!, description: e.target.value })}
+                                  rows={2}
+                                  className="w-full p-2 bg-surface border border-border rounded text-xs text-text-primary"
+                                  placeholder="Mô tả"
+                                />
+                                <div className="flex gap-2">
+                                  <Button size="xs" variant="primary" onClick={() => {
+                                    const next = [...experiences];
+                                    next[idx] = { ...exp, ...expDraft! };
+                                    setExperiences(next);
+                                    setEditingExpIdx(null);
+                                  }}>
+                                    Lưu
+                                  </Button>
+                                  <Button size="xs" variant="outline" onClick={() => {
+                                    setExpDraft(null);
+                                    setEditingExpIdx(null);
+                                  }}>
+                                    Hủy
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-semibold text-text-primary truncate">
+                                      {exp.role} — {exp.company}
+                                    </div>
+                                  </div>
+                                  <Button size="xs" onClick={() => {
+                                    setExpDraft({ company: exp.company, role: exp.role, start_date: exp.start_date ?? '', end_date: exp.end_date ?? '', description: exp.description ?? '' });
+                                    setEditingExpIdx(idx);
+                                  }}>
+                                    Sửa
+                                  </Button>
+                                </div>
+                                {exp.description && <p className="text-xs text-text-secondary line-clamp-2">{exp.description}</p>}
+                              </>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="text-xs text-text-muted">Chưa có kinh nghiệm làm việc nào.</p>
+                    )}
+                  </div>
+
+                  {projects.length === 0 && experiences.length === 0 && (
                     <p className="text-xs text-text-muted">Chưa có dữ liệu dự án hoặc kinh nghiệm làm việc.</p>
                   )}
                 </CardContent>
