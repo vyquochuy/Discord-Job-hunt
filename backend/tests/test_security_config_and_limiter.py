@@ -2,19 +2,33 @@ import pytest
 from pydantic import ValidationError
 from starlette.requests import Request
 
-from app.core.config import Settings
+from app.core.config import Settings, settings
 from app.core.limiter import get_client_ip
 
 
 @pytest.mark.parametrize("headers, expected", [
     ([(b"cf-connecting-ip", b"203.0.113.10"),
       (b"x-forwarded-for", b"198.51.100.99, 192.0.2.1")], "203.0.113.10"),
-    ([(b"x-forwarded-for", b"198.51.100.99, 192.0.2.1")], "198.51.100.99"),
+    ([(b"x-forwarded-for", b"198.51.100.99, 192.0.2.1")], "192.0.2.1"),
     ([], "192.0.2.20"),
 ])
-def test_client_ip_header_priority(headers, expected):
+def test_client_ip_header_priority(monkeypatch, headers, expected):
+    """Chỉ tin header của reverse proxy ở production; lấy IP cuối trong XFF."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     request = Request({"type": "http", "headers": headers, "client": ("192.0.2.20", 1234)})
     assert get_client_ip(request) == expected
+
+
+def test_client_ip_ignores_forwarded_headers_outside_production(monkeypatch):
+    """Ngoài production, header do client tự gửi không được dùng (chống spoofing)."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    request = Request({
+        "type": "http",
+        "headers": [(b"cf-connecting-ip", b"203.0.113.10"),
+                    (b"x-forwarded-for", b"198.51.100.99, 192.0.2.1")],
+        "client": ("192.0.2.20", 1234),
+    })
+    assert get_client_ip(request) == "192.0.2.20"
 
 
 @pytest.mark.parametrize("environment", ["production", "staging", "test", "preview", "", " Production "])
