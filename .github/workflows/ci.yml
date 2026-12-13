@@ -9,10 +9,44 @@ permissions:
   contents: read
 
 jobs:
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml config -q
+
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: jobhunter
+          POSTGRES_PASSWORD: jobhunter_secure_password
+          POSTGRES_DB: jobhunter_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jobhunter -d jobhunter_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://jobhunter:jobhunter_secure_password@localhost:5432/jobhunter_db
+      REDIS_URL: redis://localhost:6379/0
       JWT_SECRET_KEY: ci-only-jwt-secret-not-for-deployment-0123456789
       INTERNAL_API_SECRET: ci-only-internal-secret-not-for-deployment-0123456789
     steps:
@@ -25,10 +59,19 @@ jobs:
             backend/requirements.txt
             backend/requirements-dev.txt
       - run: pip install -r backend/requirements-dev.txt
-      # ponytail: correctness-only lint until the existing style debt is cleaned up.
-      - run: ruff check --isolated --select E9,F63,F7,F82 backend
-      - run: python -m pytest -q
+      - name: Ruff lint (E, F, I, B)
         working-directory: backend
+        run: ruff check app
+      - name: Verify single Alembic head and run migrations
+        working-directory: backend
+        run: |
+          HEAD_COUNT=$(alembic heads | wc -l)
+          echo "Alembic head count: $HEAD_COUNT"
+          test "$HEAD_COUNT" -eq 1
+          alembic upgrade head
+      - name: Run pytest against PostgreSQL + Redis
+        working-directory: backend
+        run: python -m pytest -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -44,6 +87,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npx tsc -b
+      - run: npm test
       - run: npm run build
       - uses: actions/setup-python@v5
         with:
