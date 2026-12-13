@@ -79,3 +79,4 @@ temp/
 backend/storage/
 scratch/
 backend/scratch/
+.agent-teams

@@ -13,7 +13,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
-        generateValue: true
+        sync: false
       - key: INTERNAL_API_SECRET
         generateValue: true
       - key: ALLOWED_CORS_ORIGINS

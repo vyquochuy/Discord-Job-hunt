@@ -254,8 +254,9 @@ Settings đọc `.env` theo working directory. Khi chạy từ `backend/`, hãy 
 2. **Cài đặt thư viện backend:**
    ```bash
    cd backend
-   pip install -r requirements.txt
+   pip install -r requirements-dev.txt
    ```
+   `requirements.txt` chỉ chứa runtime; `requirements-dev.txt` bao gồm runtime + test/lint.
 3. **Chạy Migration Database:**
    ```bash
    alembic upgrade head
