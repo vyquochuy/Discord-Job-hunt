@@ -1,5 +1,6 @@
 import pytest
 from httpx import AsyncClient
+from app.core.config import settings
 from app.main import app
 
 from httpx import ASGITransport
@@ -10,10 +11,15 @@ async def test_cors_rejects_untrusted_origins():
     Test that the backend correctly rejects cross-origin requests from untrusted
     domains, specifically verifying that the overly permissive vercel.app regex
     has been removed.
+
+    Localhost origins are only trusted in development. In test/staging/production
+    they must never be merged into the CORS whitelist.
     """
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # A trusted origin should be allowed
+        is_development = settings.ENVIRONMENT == "development"
+
+        # A localhost origin is only allowed when ENVIRONMENT=development
         response = await client.options(
             "/api/v1/auth/me",
             headers={
@@ -21,8 +27,12 @@ async def test_cors_rejects_untrusted_origins():
                 "Access-Control-Request-Method": "GET",
             }
         )
-        assert response.status_code == 200
-        assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
+        if is_development:
+            assert response.status_code == 200
+            assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
+        else:
+            assert response.status_code == 400
+            assert response.headers.get("access-control-allow-origin") is None
 
         # An untrusted origin should NOT return an access-control-allow-origin header
         response = await client.options(

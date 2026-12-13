@@ -2,6 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +13,6 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.limiter import limiter
 from app.core.security import (
-    create_access_token,
     get_current_user,
     get_current_user_optional,
     get_password_hash,
@@ -62,7 +62,8 @@ async def register_user(
         )
 
     # Reserve this identity: startup bootstrap promotes ADMIN_EMAIL accounts.
-    if email_clean == settings.ADMIN_EMAIL.lower().strip():
+    configured_admin_email = (settings.ADMIN_EMAIL or "").strip().lower()
+    if configured_admin_email and email_clean == configured_admin_email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email không khả dụng để đăng ký",
@@ -106,12 +107,12 @@ async def register_user(
         )
 
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email đã được đăng ký trong hệ thống",
-        )
+        ) from exc
 
     user_resp = UserResponse(
         id=user.id,
@@ -153,8 +154,16 @@ async def login_user(
 
     from app.core.config import settings
 
+    configured_admin_email = (settings.ADMIN_EMAIL or "").strip().lower()
+
     # Tự động bootstrap tài khoản Superuser nếu dùng thông tin quản trị cấu hình mà tài khoản chưa có trong DB
-    if not user and email_clean == settings.ADMIN_EMAIL.lower().strip() and payload.password == settings.ADMIN_INITIAL_PASSWORD:
+    if (
+        not user
+        and configured_admin_email
+        and email_clean == configured_admin_email
+        and settings.ADMIN_INITIAL_PASSWORD
+        and payload.password == settings.ADMIN_INITIAL_PASSWORD
+    ):
         user = User(
             id=uuid.uuid4(),
             email=email_clean,
@@ -193,7 +202,7 @@ async def login_user(
         await db.commit()
 
     # Đảm bảo tài khoản admin cấu hình luôn duy trì quyền superuser
-    if email_clean == settings.ADMIN_EMAIL.lower().strip() and not user.is_superuser:
+    if configured_admin_email and email_clean == configured_admin_email and not user.is_superuser:
         user.is_superuser = True
         await db.commit()
 

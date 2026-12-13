@@ -1,27 +1,28 @@
 import logging
 import os
 import re
-from typing import Optional, List
 import unicodedata
 import uuid
+from typing import List
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.limiter import limiter
-from app.core.security import get_authenticated_user_or_internal, get_current_user_optional
+from app.core.security import get_authenticated_user_or_internal
 from app.models.candidate import Candidate
-from app.models.resume import TailoredResume, ResumeStatusEnum
+from app.models.resume import ResumeStatusEnum, TailoredResume
 from app.models.user import User
 from app.repositories.candidate import CandidateRepository
 from app.schemas.resume import (
-    TailorResumeRequest,
     TailoredResumeResponse,
+    TailorResumeRequest,
     UpdateLatexRequest,
 )
-from app.services.tailoring.resume_service import resume_service
 from app.services.tailoring.latex_compiler import latex_compiler
+from app.services.tailoring.resume_service import resume_service
 
 logger = logging.getLogger("resumes")
 router = APIRouter()
@@ -98,13 +99,13 @@ async def tailor_resume(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
-        )
-    except Exception:
+        ) from e
+    except Exception as exc:
         logger.exception("Resume tailoring failed for job_id=%s", job_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal server error occurred while tailoring resume.",
-        )
+        ) from exc
 
 
 @router.get("", response_model=List[TailoredResumeResponse])
@@ -175,7 +176,10 @@ async def download_resume_pdf(
 ):
     """
     Xem trước hoặc tải về tệp tin PDF của CV đã được biên dịch hoàn chỉnh.
-    Yêu cầu xác thực và quyền sở hữu (Bearer token hoặc Query param token cho iframe/embed).
+    Yêu cầu xác thực Bearer và quyền sở hữu (chống IDOR).
+
+    Frontend tải PDF bằng fetch() kèm Authorization header rồi hiển thị qua
+    blob URL; không chấp nhận JWT trong query string (?token=).
     """
     cand = await get_candidate_for_current_user(db, _user)
     resume = await resume_service.get_tailored_resume_by_id(db, id)
@@ -284,13 +288,13 @@ async def update_resume_latex_source(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
-        )
-    except Exception:
+        ) from e
+    except Exception as exc:
         logger.exception("Resume recompilation failed for resume_id=%s", id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal server error occurred while recompiling resume.",
-        )
+        ) from exc
 
 
 @router.delete("/job/{job_id}")

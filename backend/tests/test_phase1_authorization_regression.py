@@ -100,8 +100,8 @@ async def test_resume_pdf_download_bola_and_query_token_auth(test_env, tmp_path)
     1. Endpoint GET /api/v1/resumes/{id}/pdf KHÔNG được phép truy cập công khai không xác thực (401).
     2. User B KHÔNG được phép tải hoặc xem trước PDF của User A (404/403).
     3. User A có thể tải bằng Bearer token (200).
-    4. User A có thể xem trước bằng Query param ?token= (cho iframe) (200).
-    5. User B KHÔNG thể dùng token của mình trong query param để xem PDF của User A (404/403).
+    4. Query param ?token= bị từ chối hoàn toàn (401), kể cả với token hợp lệ.
+       Frontend phải fetch() kèm Authorization header rồi dùng blob URL.
     """
     client, session_maker = test_env
 
@@ -190,12 +190,12 @@ async def test_resume_pdf_download_bola_and_query_token_auth(test_env, tmp_path)
         f"Security Failure: Bob accessed Alice's PDF with Bearer token! Got {res_bob.status_code}"
     )
 
-    # Case 3: Bob (User B) dùng Query Token của mình cố tình lấy PDF của Alice -> PHẢI BỊ TỪ CHỐI (404 Not Found)
+    # Case 3: Query token KHÔNG còn được chấp nhận, kể cả token của Bob -> PHẢI BỊ TỪ CHỐI (401)
     res_bob_query = await client.get(
         f"/api/v1/resumes/{resume_a_id}/pdf?token={token_b}"
     )
-    assert res_bob_query.status_code == 404, (
-        f"Security Failure: Bob accessed Alice's PDF with Query token! Got {res_bob_query.status_code}"
+    assert res_bob_query.status_code == 401, (
+        f"Security Failure: query token accepted on PDF endpoint! Got {res_bob_query.status_code}"
     )
 
     # Case 4: Alice (User A) dùng Bearer Token -> ĐƯỢC PHÉP (200 OK)
@@ -206,12 +206,12 @@ async def test_resume_pdf_download_bola_and_query_token_auth(test_env, tmp_path)
     assert res_alice_bearer.status_code == 200
     assert res_alice_bearer.content == b"%PDF-1.4\nAlice Private Resume\n%%EOF"
 
-    # Case 5: Alice (User A) dùng Query Token (iframe embed) -> ĐƯỢC PHÉP (200 OK)
+    # Case 5: Query token hợp lệ của Alice cũng bị từ chối (401): credential không nằm trong URL
     res_alice_query = await client.get(
         f"/api/v1/resumes/{resume_a_id}/pdf?token={token_a}"
     )
-    assert res_alice_query.status_code == 200
-    assert res_alice_query.content == b"%PDF-1.4\nAlice Private Resume\n%%EOF"
+    assert res_alice_query.status_code == 401
+    assert res_alice_query.content != b"%PDF-1.4\nAlice Private Resume\n%%EOF"
 
 
 @pytest.mark.asyncio

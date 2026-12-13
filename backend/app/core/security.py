@@ -1,16 +1,16 @@
 import hashlib
-import hmac
-import json
-import base64
-import time
-import uuid
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Any, Dict
-from fastapi import Header, HTTPException, Depends, Query, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Any, Dict, Optional
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from fastapi import Depends, Header, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -29,9 +29,6 @@ def is_valid_internal_secret(secret: Optional[str]) -> bool:
         settings.INTERNAL_API_SECRET.encode("utf-8"),
     )
 
-
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError, InvalidHashError
 
 # Password Hasher theo khuyến nghị OWASP 2024:
 # Argon2id với time_cost=2, memory_cost=65536 (64 MiB), parallelism=2, hash_len=32, salt_len=16
@@ -109,9 +106,6 @@ def needs_password_rehash(hashed_password: str) -> bool:
 
 
 
-import jwt
-
-
 def hash_token(token: str) -> str:
     """Tính SHA-256 hash của chuỗi token thô để lưu an toàn vào DB."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -133,8 +127,8 @@ def create_access_token(
     sub_str = str(to_encode["sub"])
     try:
         uuid.UUID(sub_str)
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError(f"Invalid UUID for 'sub' claim: {sub_str}")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError(f"Invalid UUID for 'sub' claim: {sub_str}") from exc
 
     now = datetime.now(timezone.utc)
     expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
@@ -168,8 +162,8 @@ def create_refresh_token(
     sub_str = str(to_encode["sub"])
     try:
         uuid.UUID(sub_str)
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError(f"Invalid UUID for 'sub' claim: {sub_str}")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError(f"Invalid UUID for 'sub' claim: {sub_str}") from exc
 
     now = datetime.now(timezone.utc)
     expire = now + (expires_delta or timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS))
@@ -217,8 +211,8 @@ def decode_token(
     sub_str = str(payload.get("sub", ""))
     try:
         uuid.UUID(sub_str)
-    except (ValueError, TypeError, AttributeError):
-        raise jwt.InvalidTokenError("Token subject (sub) is not a valid UUID")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise jwt.InvalidTokenError("Token subject (sub) is not a valid UUID") from exc
 
     if expected_type is not None:
         token_type = payload.get("type")
@@ -274,17 +268,19 @@ async def verify_internal_secret(
 async def get_current_user_optional(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
     x_internal_secret: Optional[str] = Header(None, alias="X-Internal-Secret"),
-    token: Optional[str] = Query(None, description="JWT Token qua query param cho trình duyệt xem inline iframe hoặc tải file"),
     db: AsyncSession = Depends(get_db),
 ) -> Optional[User]:
     """
-    Dependency lấy User hiện tại nếu có Bearer token, Query token, hoặc Internal Secret (fallback user).
+    Dependency lấy User hiện tại nếu có Authorization: Bearer hoặc Internal Secret (fallback user).
+
+    Chỉ chấp nhận Bearer token trong Authorization header. Token trong query
+    string (?token=) bị loại bỏ hoàn toàn vì credential dễ bị ghi vào log,
+    browser history và Referer.
     """
-    # 1. Thử lấy từ Bearer Token hoặc Query token
-    raw_token = auth.credentials if (auth and auth.credentials) else token
-    if raw_token:
+    # 1. Chỉ chấp nhận Bearer token từ Authorization header
+    if auth and auth.credentials:
         try:
-            payload = decode_token(raw_token, expected_type="access")
+            payload = decode_token(auth.credentials, expected_type="access")
             user_id = uuid.UUID(str(payload["sub"]))
             stmt = select(User).where(User.id == user_id)
             result = await db.execute(stmt)
@@ -325,24 +321,24 @@ async def get_current_user(
 
     try:
         payload = decode_token(auth.credentials, expected_type="access")
-    except jwt.ExpiredSignatureError:
+    except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Access token has expired",
             headers={"WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token has expired"'},
-        )
+        ) from exc
     except jwt.InvalidTokenError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid authentication token: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
-        )
-    except Exception:
+        ) from e
+    except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from exc
 
     user_id = uuid.UUID(str(payload["sub"]))
     try:
@@ -358,27 +354,25 @@ async def get_current_user(
         return user
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from exc
 
 
 
 async def get_authenticated_user_or_internal(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
     x_internal_secret: Optional[str] = Header(None, alias="X-Internal-Secret"),
-    token: Optional[str] = Query(None, description="JWT Token qua query param cho trình duyệt xem inline iframe hoặc tải file"),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """
     Dependency bắt buộc: yêu cầu Bearer Token người dùng hợp lệ
-    HOẶC Query Token hợp lệ (cho iframe/download)
     HOẶC X-Internal-Secret hợp lệ từ internal services (Discord bot / Workers).
     """
-    user = await get_current_user_optional(auth=auth, x_internal_secret=x_internal_secret, token=token, db=db)
+    user = await get_current_user_optional(auth=auth, x_internal_secret=x_internal_secret, db=db)
     if not user:
         if x_internal_secret and not is_valid_internal_secret(x_internal_secret):
             raise HTTPException(
@@ -387,7 +381,7 @@ async def get_authenticated_user_or_internal(
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required. Provide a valid Bearer token, query token or 'X-Internal-Secret'.",
+            detail="Authentication required. Provide a valid Bearer token or 'X-Internal-Secret'.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user

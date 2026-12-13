@@ -144,11 +144,11 @@ async def test_auth_register_and_login_flow(test_client: AsyncClient):
     assert me_data["email"] == "user@example.com"
     assert me_data["full_name"] == "Nguyen Van A"
 
-    # 4. Kiểm tra xác thực qua Query param (cho iframe/download PDF)
+    # 4. Query param token KHÔNG còn được chấp nhận: chỉ Authorization: Bearer
     query_resp = await test_client.get(
         f"/api/v1/jobs/saved?token={token}"
     )
-    assert query_resp.status_code == 200
+    assert query_resp.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -218,8 +218,10 @@ async def test_notification_service_dispatch():
 
 
 @pytest.mark.asyncio
-async def test_admin_superuser_bootstrap_and_permissions(test_client: AsyncClient):
+async def test_admin_superuser_bootstrap_and_permissions(test_client: AsyncClient, monkeypatch):
     """Public signup cannot claim the reserved admin identity or become superuser."""
+    # ADMIN_EMAIL has no hardcoded default anymore; this test provides one.
+    monkeypatch.setattr(settings, "ADMIN_EMAIL", "reserved.admin@example.com")
     admin_payload = {
         "email": settings.ADMIN_EMAIL.upper(),
         "password": "attacker_password123",

@@ -1,18 +1,21 @@
-import os
-import time
 import logging
 import traceback
-from pathlib import Path
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-import redis.asyncio as aioredis
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
+from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.database import check_db_health
-from app.api.v1.api import api_router
+from app.core.limiter import limiter
 
 # Thiết lập logging
 logging.basicConfig(
@@ -20,6 +23,143 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("backend")
+
+
+DEVELOPMENT_ENVIRONMENT = "development"
+# Các môi trường được coi là public/TLS và cần HSTS.
+TLS_ENVIRONMENTS = {"production", "staging"}
+
+# Chỉ dùng để ghép CORS khi chạy development; không bao giờ xuất hiện ở production.
+LOCALHOST_DEFAULT_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://localhost:5500",
+    "http://localhost:8000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5500",
+    "http://127.0.0.1:8000",
+]
+LOCALHOST_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
+
+# CSP phù hợp với hai cách phục vụ frontend:
+# - Vite build tĩnh có pre-paint inline script + inline style (Liquid Glass tokens).
+# - API JSON thuần (CSP chỉ là lớp phòng thủ bổ sung).
+# `frame-ancestors 'self'` (không phải 'none') vì bản xem trước PDF dùng iframe
+# trỏ tới blob URL cùng origin; blob kế thừa CSP của trang tạo ra nó.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "base-uri 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'self'; "
+    "form-action 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https:; "
+    "font-src 'self' data:; "
+    "connect-src 'self' http: https: ws: wss:; "
+    "frame-src 'self' blob:; "
+    "worker-src 'self' blob:"
+)
+
+NO_STORE_CACHE_CONTROL = "no-cache, no-store, must-revalidate"
+IMMUTABLE_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+FRONTEND_ROUTES = {
+    "dashboard",
+    "market",
+    "jobs",
+    "recommendations",
+    "resume",
+    "applications",
+    "profile",
+    "system",
+}
+
+
+def is_development(environment: Optional[str] = None) -> bool:
+    """True chỉ khi ENVIRONMENT là development (so sánh không phân biệt hoa thường)."""
+    env = environment if environment is not None else settings.ENVIRONMENT
+    return (env or "").strip().lower() == DEVELOPMENT_ENVIRONMENT
+
+
+def resolve_docs_urls(environment: Optional[str] = None) -> Dict[str, Optional[str]]:
+    """Bật Swagger/ReDoc/OpenAPI chỉ ở development; production trả 404 cho tài liệu."""
+    if is_development(environment):
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+def is_localhost_origin(origin: str) -> bool:
+    """Nhận diện origin trỏ về localhost/127.0.0.1/::1."""
+    try:
+        hostname = urlsplit(origin.strip()).hostname
+    except ValueError:
+        return False
+    return bool(hostname) and hostname.lower() in LOCALHOST_HOSTNAMES
+
+
+def resolve_cors_origins(environment: str, configured: str) -> List[str]:
+    """
+    Xây dựng whitelist CORS.
+
+    - Development: ghép thêm các origin localhost tiện dụng cho Vite.
+    - Mọi môi trường khác: không bao giờ chứa localhost, kể cả khi bị cấu hình nhầm.
+    """
+    origins: List[str] = []
+    for raw_origin in (configured or "").split(","):
+        origin = raw_origin.strip()
+        if not origin or origin == "*" or origin in origins:
+            continue
+        origins.append(origin)
+
+    if is_development(environment):
+        for origin in LOCALHOST_DEFAULT_ORIGINS:
+            if origin not in origins:
+                origins.append(origin)
+        return origins
+
+    filtered = [origin for origin in origins if not is_localhost_origin(origin)]
+    if len(filtered) != len(origins):
+        logger.warning(
+            "Ignored localhost CORS origin(s) outside development: %s",
+            ", ".join(origin for origin in origins if is_localhost_origin(origin)),
+        )
+    return filtered
+
+
+def build_security_headers(environment: Optional[str] = None) -> Dict[str, str]:
+    """Bộ HTTP security headers áp dụng cho mọi response."""
+    env = (environment if environment is not None else settings.ENVIRONMENT or "").strip().lower()
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+    }
+    if env in TLS_ENVIRONMENTS:
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return headers
+
+
+def resolve_cache_control(path: str) -> Optional[str]:
+    """
+    Chính sách cache theo đường dẫn.
+
+    Chỉ HTML shell (index.html, các route SPA) và /env.js được no-cache; asset có
+    hash trong /assets/* được cache immutable 1 năm. Các path khác giữ nguyên.
+    """
+    normalized = path or "/"
+    if normalized == "/" or normalized == "/env.js" or normalized.endswith("/index.html"):
+        return NO_STORE_CACHE_CONTROL
+    if normalized.startswith("/assets/"):
+        return IMMUTABLE_ASSET_CACHE_CONTROL
+    first_segment = normalized.lstrip("/").split("/")[0].lower()
+    if first_segment in FRONTEND_ROUTES:
+        return NO_STORE_CACHE_CONTROL
+    return None
 
 
 # Observability: Lọc bớt access log định kỳ của /health khi trả về 200 OK để tránh làm tràn log trên Render Free
@@ -35,129 +175,33 @@ class HealthAccessFilter(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(HealthAccessFilter())
 
 
-async def ensure_admin_superuser():
-    """Tự động kiểm tra và khởi tạo tài khoản Superuser cấu hình khi khởi động ứng dụng."""
-    try:
-        from sqlalchemy import select
-        from app.core.database import AsyncSessionLocal
-        from app.core.security import get_password_hash
-        from app.models.user import User
-        from app.models.candidate import Candidate
-        import uuid
-
-        admin_email = settings.ADMIN_EMAIL.lower().strip()
-        async with AsyncSessionLocal() as session:
-            # 1. Xóa hoàn toàn tài khoản mặc định admin@example.com nếu tồn tại trong Database
-            if admin_email != "admin@example.com":
-                from sqlalchemy import delete
-                old_admin_res = await session.execute(select(User).where(User.email == "admin@example.com"))
-                old_admin = old_admin_res.scalar_one_or_none()
-                if old_admin:
-                    await session.execute(delete(Candidate).where(Candidate.user_id == old_admin.id))
-                    await session.execute(delete(User).where(User.id == old_admin.id))
-                    logger.info("Purged deprecated default 'admin@example.com' account from database.")
-
-            # 2. Khởi tạo hoặc cập nhật tài khoản Admin theo cấu hình
-            stmt = select(User).where(User.email == admin_email)
-            result = await session.execute(stmt)
-            admin_user = result.scalar_one_or_none()
-
-            admin_name = getattr(settings, "ADMIN_NAME", "Quoc Huy")
-            if not admin_user:
-                if settings.ADMIN_INITIAL_PASSWORD:
-                    admin_user = User(
-                        id=uuid.uuid4(),
-                        email=admin_email,
-                        hashed_password=get_password_hash(settings.ADMIN_INITIAL_PASSWORD),
-                        full_name=admin_name,
-                        is_active=True,
-                        is_superuser=True,
-                    )
-                    session.add(admin_user)
-                    await session.flush()
-                    logger.info(f"Initialized Superuser account: {admin_email}")
-                else:
-                    logger.info(f"Superuser account '{admin_email}' not created yet. Provide ADMIN_INITIAL_PASSWORD env var or insert directly via SQL.")
-                    return
-            else:
-                admin_user.is_superuser = True
-                # NOTE: Không overwrite password mỗi lần restart!
-                # Chỉ set password lần đầu tạo user. Sau đó password được quản lý qua API.
-                # Nếu muốn reset password, dùng ADMIN_FORCE_RESET_PASSWORD=true env var.
-                if settings.ADMIN_INITIAL_PASSWORD and os.getenv("ADMIN_FORCE_RESET_PASSWORD", "").lower() == "true":
-                    admin_user.hashed_password = get_password_hash(settings.ADMIN_INITIAL_PASSWORD)
-                    logger.info(f"Force-reset password for Superuser: {admin_email}")
-                else:
-                    logger.info(f"Updated Superuser status for: {admin_email} (password unchanged)")
-
-            cand_stmt = select(Candidate).where((Candidate.user_id == admin_user.id) | (Candidate.user_id.is_(None))).order_by(Candidate.created_at.asc()).limit(1)
-            cand_res = await session.execute(cand_stmt)
-            candidate = cand_res.scalar_one_or_none()
-            if candidate:
-                if not candidate.user_id:
-                    candidate.user_id = admin_user.id
-            else:
-                new_cand = Candidate(
-                    id=uuid.uuid4(),
-                    user_id=admin_user.id,
-                    full_name=admin_user.full_name,
-                    email=admin_user.email,
-                )
-                session.add(new_cand)
-
-            await session.commit()
-    except Exception as e:
-        logger.warning(f"Note: ensure_admin_superuser skipped (Database may not be ready yet): {e}")
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Quản lý vòng đời khởi động và tắt ứng dụng."""
     logger.info(f"Starting {settings.PROJECT_NAME} (v{settings.VERSION})...")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
-    await ensure_admin_superuser()
     yield
     logger.info(f"Shutting down {settings.PROJECT_NAME}...")
 
 
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from app.core.limiter import limiter
+_docs_config = resolve_docs_urls()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="Backend API và AI Orchestrator cho hệ thống AI Job Hunter Agent.",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=_docs_config["docs_url"],
+    redoc_url=_docs_config["redoc_url"],
+    openapi_url=_docs_config["openapi_url"],
 )
 
 # Gắn limiter vào app state và đăng ký handler lỗi vượt hạn mức
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Cấu hình CORS Whitelisting an toàn
-cors_origins = [
-    origin.strip()
-    for origin in settings.ALLOWED_CORS_ORIGINS.split(",")
-    if origin.strip() and origin.strip() != "*"
-]
-
-# Whitelist các domain cục bộ và domain Vercel cụ thể
-default_allowed = [
-    "http://localhost:3000",
-    "http://localhost:5173",
-    "http://localhost:5500",
-    "http://localhost:8000",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:5500",
-    "http://127.0.0.1:8000",
-]
-for origin in default_allowed:
-    if origin not in cors_origins:
-        cors_origins.append(origin)
+# Cấu hình CORS Whitelisting an toàn (localhost chỉ được ghép ở development)
+cors_origins = resolve_cors_origins(settings.ENVIRONMENT, settings.ALLOWED_CORS_ORIGINS)
 
 app.add_middleware(
     CORSMiddleware,
@@ -172,19 +216,23 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next):
+    """Chỉ no-cache HTML shell (/index.html, /env.js, route SPA); asset /assets/* cache immutable."""
     response = await call_next(request)
-    path = request.url.path
-    if (
-        path.startswith("/js/")
-        or path.startswith("/css/")
-        or path.startswith("/static/")
-        or path.endswith(".js")
-        or path.endswith(".html")
-        or path == "/"
-    ):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
+    cache_control = resolve_cache_control(request.url.path)
+    if cache_control:
+        response.headers["Cache-Control"] = cache_control
+        if cache_control == NO_STORE_CACHE_CONTROL:
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+    return response
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Gắn HTTP security headers cho mọi response (đăng ký sau cùng để chạy outermost)."""
+    response = await call_next(request)
+    for header_name, header_value in build_security_headers(settings.ENVIRONMENT).items():
+        response.headers.setdefault(header_name, header_value)
     return response
 
 
@@ -221,10 +269,13 @@ async def global_exception_handler(request: Request, exc: Exception):
     """Bắt và ghi log toàn bộ lỗi không mong muốn, trả về JSON an toàn thay vì phơi bày lỗi 500 ẩn."""
     error_trace = traceback.format_exc()
     logger.error(f"Unhandled server error on {request.method} {request.url.path}: {exc}\n{error_trace}")
-    return JSONResponse(
+    response = JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal Server Error. Please contact system administrator."},
     )
+    for header_name, header_value in build_security_headers(settings.ENVIRONMENT).items():
+        response.headers.setdefault(header_name, header_value)
+    return response
 
 
 
@@ -243,7 +294,7 @@ async def root(request: Request):
             "project": settings.PROJECT_NAME,
             "version": settings.VERSION,
             "environment": settings.ENVIRONMENT,
-            "docs": "/docs",
+            "docs": "/docs" if is_development() else None,
             "health": "/health",
             "ready": "/health/ready",
             "web_app": "/static/index.html" if index_file.exists() else None,
@@ -257,7 +308,7 @@ async def root(request: Request):
         "project": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
-        "docs": "/docs",
+        "docs": "/docs" if is_development() else None,
         "health": "/health",
         "ready": "/health/ready",
         "web_app": None,
@@ -320,19 +371,6 @@ async def readiness_health_check(request: Request):
 
 # Gắn router API v1
 app.include_router(api_router, prefix="/api/v1")
-
-
-
-FRONTEND_ROUTES = {
-    "dashboard",
-    "market",
-    "jobs",
-    "recommendations",
-    "resume",
-    "applications",
-    "profile",
-    "system",
-}
 
 
 @app.api_route("/{view_name}", methods=["GET", "HEAD"], tags=["frontend"])

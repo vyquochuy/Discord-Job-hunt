@@ -1,7 +1,8 @@
-import uuid
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
+
 import jwt
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -84,18 +85,18 @@ class AuthService:
         """
         try:
             payload = decode_token(raw_refresh_token, expected_type="refresh")
-        except jwt.ExpiredSignatureError:
+        except jwt.ExpiredSignatureError as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has expired. Please log in again.",
                 headers={"WWW-Authenticate": 'Bearer error="invalid_token", error_description="The refresh token has expired"'},
-            )
+            ) from exc
         except jwt.InvalidTokenError as e:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=f"Invalid refresh token: {str(e)}",
                 headers={"WWW-Authenticate": "Bearer"},
-            )
+            ) from e
 
         jti_raw = payload.get("jti")
         sub_raw = payload.get("sub")

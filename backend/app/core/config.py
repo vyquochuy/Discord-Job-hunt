@@ -1,38 +1,64 @@
 import logging
 from typing import Optional
-from pydantic import Field, field_validator, ValidationInfo
+
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SUPPORTED_ENVIRONMENTS = {"development", "test", "staging", "production", "preview"}
+SUPPORTED_DATABASE_SSL_MODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 
 
 class Settings(BaseSettings):
     """
     Quản lý toàn bộ biến môi trường của hệ thống Backend.
     Tự động đọc từ file .env nếu có.
+
+    ENVIRONMENT, JWT_SECRET_KEY và INTERNAL_API_SECRET là bắt buộc và không có
+    giá trị fallback: thiếu cấu hình thì ứng dụng phải fail-fast thay vì chạy
+    với secret mặc định đã bị commit trong source code.
     """
     # Thông tin dự án
     PROJECT_NAME: str = "AI Job Hunter Agent API"
     VERSION: str = "0.1.0"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str
     LOG_LEVEL: str = "info"
 
     # Server Configuration
     BACKEND_HOST: str = "0.0.0.0"
     BACKEND_PORT: int = 8000
     BACKEND_API_URL: str = "http://localhost:8000"
-    ALLOWED_CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173,http://localhost:5500,http://localhost:8000,http://127.0.0.1:3000,http://127.0.0.1:5173,http://127.0.0.1:5500,http://127.0.0.1:8000"
+    # Chỉ các origin được khai báo tường minh mới được phép. Localhost chỉ được
+    # ghép thêm ở môi trường development (xem app.main).
+    ALLOWED_CORS_ORIGINS: str = ""
 
-    # Bảo mật API nội bộ & Web Auth
-    INTERNAL_API_SECRET: str = "change_me_to_a_secure_random_string_32_chars"
-    JWT_SECRET_KEY: str = "job_hunter_platform_secret_key_web_2026_flexible_auth"
+    # Bảo mật API nội bộ & Web Auth (không có giá trị fallback)
+    INTERNAL_API_SECRET: str
+    JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30  # 30 phút theo chuẩn bảo mật
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30    # 30 ngày cho refresh token
     ROTATION_GRACE_PERIOD_SECONDS: int = 15  # Cửa sổ ân hạn concurrency chống duplicate refresh
     DISCORD_WEBHOOK_URL: Optional[str] = None
-    ADMIN_NAME: str = "Quoc Huy"
-    ADMIN_EMAIL: str = "vyquochuy3005@gmail.com"
+    # Không gắn cứng email/tên cá nhân: phải cấu hình qua biến môi trường.
+    ADMIN_NAME: str = "Administrator"
+    ADMIN_EMAIL: Optional[str] = None
     ADMIN_INITIAL_PASSWORD: Optional[str] = None
     MAX_RESUME_UPLOAD_SIZE: int = 10 * 1024 * 1024  # 10 MB
+
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def validate_environment(cls, v: object) -> str:
+        """Bắt buộc ENVIRONMENT có giá trị rõ ràng và thuộc danh sách hỗ trợ."""
+        if v is None or not isinstance(v, str) or not v.strip():
+            raise ValueError(
+                "ENVIRONMENT must be explicitly configured (development, test, staging, production or preview)."
+            )
+        cleaned = v.strip().lower()
+        if cleaned not in SUPPORTED_ENVIRONMENTS:
+            raise ValueError(
+                f"Unsupported ENVIRONMENT '{v}'. Expected one of: {', '.join(sorted(SUPPORTED_ENVIRONMENTS))}."
+            )
+        return cleaned
 
     @field_validator("JWT_SECRET_KEY", "INTERNAL_API_SECRET", mode="after")
     @classmethod
@@ -64,23 +90,47 @@ class Settings(BaseSettings):
 
         return cleaned
 
-    @field_validator("DATABASE_URL", mode="after")
-    @classmethod
-    def normalize_database_url(cls, v: str) -> str:
-        """Tự động chuẩn hóa postgres:// hoặc postgresql:// sang postgresql+asyncpg:// và loại bỏ sslmode cho asyncpg."""
-        if not v or not isinstance(v, str):
-            return v
-        cleaned = v.strip()
+    @model_validator(mode="after")
+    def normalize_database_url(self) -> "Settings":
+        """
+        Chuẩn hóa URL PostgreSQL cho asyncpg và tách riêng sslmode.
+
+        asyncpg không nhận tham số `sslmode` trong DSN, nhưng nếu chỉ cắt bỏ nó
+        thì kết nối có thể âm thầm rơi về plaintext. Vì vậy giá trị sslmode được
+        giữ lại trong DATABASE_SSL_MODE để app.core.database ánh xạ sang
+        connect_args={"ssl": ...}.
+        """
+        url = self.DATABASE_URL
+        if not url or not isinstance(url, str):
+            return self
+
+        cleaned = url.strip()
         if cleaned.startswith("postgres://"):
             cleaned = cleaned.replace("postgres://", "postgresql+asyncpg://", 1)
         elif cleaned.startswith("postgresql://") and not cleaned.startswith("postgresql+"):
             cleaned = cleaned.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+        ssl_mode = (self.DATABASE_SSL_MODE or "").strip().lower() or None
         if "sslmode=" in cleaned:
             from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
             parts = urlsplit(cleaned)
-            filtered_qs = [(k, val) for k, val in parse_qsl(parts.query, keep_blank_values=True) if k.lower() != "sslmode"]
+            query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+            url_ssl_mode = next(
+                (value.strip().lower() for key, value in query_pairs if key.lower() == "sslmode" and value.strip()),
+                None,
+            )
+            filtered_qs = [(k, val) for k, val in query_pairs if k.lower() != "sslmode"]
             cleaned = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
-        return cleaned
+            ssl_mode = ssl_mode or url_ssl_mode
+
+        if ssl_mode and ssl_mode not in SUPPORTED_DATABASE_SSL_MODES:
+            raise ValueError(
+                f"Unsupported sslmode '{ssl_mode}'. Expected one of: {', '.join(sorted(SUPPORTED_DATABASE_SSL_MODES))}."
+            )
+
+        self.DATABASE_URL = cleaned
+        self.DATABASE_SSL_MODE = ssl_mode
+        return self
 
 
     # Cơ sở dữ liệu (PostgreSQL + pgvector)
@@ -95,6 +145,9 @@ class Settings(BaseSettings):
     DATABASE_URL_SYNC: str = (
         "postgresql://jobhunter:jobhunter_secure_password@127.0.0.1:5432/jobhunter_db"
     )
+    # Sslmode tách từ DATABASE_URL (hoặc cấu hình trực tiếp) để ánh xạ sang
+    # connect_args={"ssl": ...} của asyncpg, tránh mất mã hóa TLS.
+    DATABASE_SSL_MODE: Optional[str] = None
 
     # Redis Queue & Cache
     REDIS_HOST: str = "127.0.0.1"
