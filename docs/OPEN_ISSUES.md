@@ -44,7 +44,7 @@ Giữ dedup; báo riêng fetched/unique/created/duplicates/unchanged/ACTIVE. Mig
 - SEC-06: access/refresh token còn trong localStorage; cookie migration là kế hoạch (`docs/TOKEN_STORAGE_MIGRATION_PLAN.md`), không phải tính năng đã có. Không đợi production mới cân nhắc rủi ro này.
 - SEC-07: cần xác minh test không gọi LLM/network thật, không suy từ test pass rằng CI hoàn toàn offline.
 - Full style lint còn nợ; correctness-only Ruff pass không có nghĩa mọi rule pass. Audit dependency dev và coverage cần kiểm tra lại bằng lệnh thực tế.
-- PDF yêu cầu auth + ownership kể cả query token cho embed; UUID không phải public capability. Compiler fail-closed, kiểm tra PDF đúng 1 trang. Không khôi phục mô tả public PDF cũ.
+- PDF yêu cầu auth `Authorization: Bearer` + ownership; query token `?token=` bị từ chối (401), frontend tải qua `fetch()` + blob URL. UUID không phải public capability. Compiler fail-closed, kiểm tra PDF đúng 1 trang. Không khôi phục mô tả public PDF cũ.
 
 ## 6. Bằng chứng kiểm thử và cách chạy lại
 

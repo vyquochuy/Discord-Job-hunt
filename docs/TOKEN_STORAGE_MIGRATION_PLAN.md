@@ -6,7 +6,7 @@
 
 - `frontend/src/api/client.ts` persists `jh_access_token` and `jh_refresh_token`, attaches Bearer headers and coordinates refresh with one shared Promise. Removed `frontend/js` and `frontend/legacy` paths are not active code.
 - `backend/app/api/v1/endpoints/auth.py` returns tokens in JSON and accepts refresh/logout tokens in request bodies; no auth-cookie issuance is implemented.
-- `backend/app/core/security.py` authenticates Bearer access JWTs; the optional/internal dependency also accepts `?token=` for iframe/download navigation. Resume ownership is checked in `backend/app/api/v1/endpoints/resumes.py` before serving or recompiling PDFs, with explicit privileged exceptions.
+- `backend/app/core/security.py` authenticates Bearer access JWTs only; query-string tokens (`?token=`) are rejected. The frontend fetches PDFs with `fetch()` + an Authorization header and renders a short-lived blob URL. Resume ownership is checked in `backend/app/api/v1/endpoints/resumes.py` before serving or recompiling PDFs, with explicit privileged exceptions.
 - Access TTL defaults to 30 minutes, refresh TTL to 30 days. XSS executing in this origin can read both. CORS does not prevent same-origin XSS theft.
 
 ## Proposed rollout gates

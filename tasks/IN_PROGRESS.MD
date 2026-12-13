@@ -1,5 +1,13 @@
 # In Progress
 
+## P0 backend security remediation (2026-12-13)
+
+- F-01: `get_current_user_optional` / `get_authenticated_user_or_internal` no longer accept `?token=`; standard APIs only accept `Authorization: Bearer` (plus the explicit `X-Internal-Secret` service principal). `/api/v1/matches/*?token=...` returns 401. The SPA previews/downloads PDFs through `fetch()` + `URL.createObjectURL(blob)` so the JWT never enters a URL.
+- F-02 (headers): every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, a CSP and `Permissions-Policy`; `Strict-Transport-Security` is added only for production/staging. `/docs`, `/redoc`, `/openapi.json` exist only in development; localhost origins are merged into CORS only in development. `no-cache` is restricted to the HTML shell and `/env.js`; `/assets/*` is `public, max-age=31536000, immutable`.
+- F-09: `ENVIRONMENT`, `JWT_SECRET_KEY` and `INTERNAL_API_SECRET` are mandatory with no fallbacks; personal admin name/email defaults removed (`ADMIN_EMAIL` optional, `ADMIN_NAME` defaults to `Administrator`).
+- F-10: `sslmode` is stripped from the asyncpg DSN but preserved in `DATABASE_SSL_MODE` and mapped to `connect_args={"ssl": ...}` so TLS is not silently lost.
+- Verification: new `tests/test_p0_security_hardening.py` (16 tests, including an isolated `ENVIRONMENT=production` subprocess check); full backend suite and frontend `tsc -b` + `npm run build` pass locally. No commit or deployment performed.
+
 ## Source recovery, Vietnam market and discovery pagination (2026-11-09)
 
 - Approved scope: replace TopDev with Saramin public IT API + source migration; recover CareerLink markup and ITNavi/GrowUpWork full scans. No WAF/CAPTCHA bypass; TopCV blocked access must surface as a failure, not a successful empty scan.
@@ -46,7 +54,7 @@ Các giai đoạn trọng yếu của hệ thống đã hoàn thành xuất sắ
 - **Phase 5 & 6 (API Boundaries & Web Application Workspace)**: Kiến trúc Web-First (Simple Blue UI), phân quyền User 1-1 Candidate, Saved Jobs, Notification Service, tích hợp đầy đủ quy trình từ Job Discovery đến Dispatch.
 - **Phase 8.1 & 8.2 (Cloudflare Pages Frontend & Render Backend Cloud-Ready)**: SPA routing `_redirects`, multi-tier dynamic `API_BASE` resolution, JIT PDF recompilation cho ephemeral storage của cloud container, idempotent retry safe.
 - **Security Remediation (Phases 1, 2, 3 Hoàn thành & Xác thực 100%)**:
-  - *Phase 1 (Tenant Isolation & Authorization)*: Đã vá hoàn toàn lỗ hổng BOLA/IDOR tại `/resumes/{id}/pdf` (`SEC-01`, hỗ trợ Bearer & Query token cho iframe), xóa bỏ lỗi chiếm đoạt candidate profile và xung đột email registration (`SEC-02`).
+  - *Phase 1 (Tenant Isolation & Authorization)*: Đã vá hoàn toàn lỗ hổng BOLA/IDOR tại `/resumes/{id}/pdf` (`SEC-01`; từ 2026-12-13 chỉ chấp nhận Bearer + blob URL, query token bị từ chối), xóa bỏ lỗi chiếm đoạt candidate profile và xung đột email registration (`SEC-02`).
   - *Phase 2 (Authentication Hardening & Identity Boundaries)*: Loại bỏ cơ chế implicit masquerading `User 1` khi dùng `X-Internal-Secret` (`SEC-03`), định danh Service Principal tường minh, kiểm thử chặt chẽ vòng đời JWT (expired token, signature tampering).
   - *Phase 3 (Frontend Security & CORS)*: Gỡ bỏ wildcard regex `*.vercel.app` (`SEC-04`), whitelist nghiêm ngặt domain chỉ định; áp dụng `escapeHtml()` trong template string frontend chống DOM XSS; lập tài liệu kỹ thuật di chuyển token storage sang `HttpOnly` Cookie (`SEC-06`).
   - *Regression Test Suite*: 8/8 test bảo mật chuyên biệt pass (`test_phase1_authorization_regression.py`, `test_phase2_auth_hardening.py`, `test_phase3_cors_xss.py`).

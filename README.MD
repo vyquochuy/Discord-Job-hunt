@@ -348,7 +348,7 @@ Sau khi hệ thống khởi chạy, trải nghiệm luồng làm việc khép k�
 
 1. Tại tin tuyển dụng mong muốn, bấm nút **"Tạo thiết kế CV"**.
 2. Hệ thống chuyển sang **Resume Workspace**:
-   - **Bản xem PDF:** Xem PDF 1 trang sau khi compile thành công; thiếu binary, PDF lỗi hoặc nhiều trang đều fail, không tạo stub. `/api/v1/resumes/{id}/pdf` yêu cầu xác thực và kiểm tra ownership (có superuser override); Bearer hoặc query token cho iframe, UUID không cấp quyền public. Artifact bị mất trên disk có thể được compile JIT từ `latex_source` trong PostgreSQL sau authorization.
+   - **Bản xem PDF:** Xem PDF 1 trang sau khi compile thành công; thiếu binary, PDF lỗi hoặc nhiều trang đều fail, không tạo stub. `/api/v1/resumes/{id}/pdf` yêu cầu xác thực `Authorization: Bearer` và kiểm tra ownership (có superuser override); query token `?token=` bị từ chối (401), frontend tải PDF qua `fetch()` + blob URL, UUID không cấp quyền public. Artifact bị mất trên disk có thể được compile JIT từ `latex_source` trong PostgreSQL sau authorization.
    - **Mã LaTeX:** Tinh chỉnh trực tiếp mã nguồn LaTeX và bấm **"Lưu & Biên dịch lại"**.
    - **Evidence Map:** Kiểm tra bảng đối soát độ tin cậy của các luận điểm.
    - **Cover Letter:** Sao chép nội dung thư ứng tuyển đã được tối ưu hóa.

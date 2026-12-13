@@ -63,7 +63,7 @@ Set backend `ALLOWED_CORS_ORIGINS` to exact trusted frontend origins, e.g. `http
 
 Check deployed `/env.js`, `/_redirects` in the uploaded artifact, assets, and a direct `/jobs` navigation. A JSON/HTML mismatch usually means the API address points at the SPA rather than FastAPI.
 
-PDF URLs from `frontend/src/api/resumes.ts` carry an access JWT as `?token=` for iframe navigation. The backend validates authentication and candidate ownership (privileged admins/internal services retain their explicit bypass); a UUID alone is not access. Treat query-token URLs as credentials and avoid logging/sharing them. Missing ephemeral PDFs are recompiled from PostgreSQL only after authorization.
+PDFs are fetched from `frontend/src/api/resume.api.ts` with `fetch()` and an `Authorization: Bearer` header, then displayed through a short-lived blob URL (`URL.createObjectURL`). The access JWT is never placed in the query string; `?token=` requests return 401. The backend validates authentication and candidate ownership; a UUID alone is not access. Missing ephemeral PDFs are recompiled from PostgreSQL only after authorization.
 
 Render liveness is `/health` (no database queries), readiness is `/health/ready` (database check). Cold starts are handled by bounded read retries and feedback; do not add keep-alive polling. Network failures/timeouts on mutations must not trigger automatic retries.
 
