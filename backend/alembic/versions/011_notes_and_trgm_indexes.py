@@ -5,6 +5,10 @@
 - pg_trgm GIN indexes: `GET /api/v1/jobs?keyword=` uses leading-wildcard ILIKE,
   which cannot use a B-tree index and scans every row. Trigram indexes keep the
   quick keyword filter usable as the jobs table grows.
+
+The revision id stays under 32 characters because `alembic_version.version_num`
+is `VARCHAR(32)`. Every step is idempotent so a partially applied run can be
+re-executed safely.
 """
 
 from typing import Sequence, Union
@@ -13,7 +17,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "011_application_notes_and_search_indexes"
+revision: str = "011_notes_and_trgm_indexes"
 down_revision: Union[str, Sequence[str], None] = "010_merge_009_heads"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -26,11 +30,21 @@ TRIGRAM_INDEXES = (
 )
 
 
+def _column_exists(table: str, column: str) -> bool:
+    inspector = sa.inspect(op.get_bind())
+    if table not in inspector.get_table_names():
+        return False
+    return any(col["name"] == column for col in inspector.get_columns(table))
+
+
 def upgrade() -> None:
-    op.add_column(
-        "application_logs",
-        sa.Column("notes", sa.Text(), nullable=True),
-    )
+    # IF NOT EXISTS keeps this safe when a previous run added the column but
+    # failed while stamping the revision.
+    if not _column_exists("application_logs", "notes"):
+        op.add_column(
+            "application_logs",
+            sa.Column("notes", sa.Text(), nullable=True),
+        )
 
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
@@ -55,4 +69,5 @@ def downgrade() -> None:
         for index_name, _ in TRIGRAM_INDEXES:
             op.drop_index(index_name, table_name="jobs", if_exists=True)
 
-    op.drop_column("application_logs", "notes")
+    if _column_exists("application_logs", "notes"):
+        op.drop_column("application_logs", "notes")
