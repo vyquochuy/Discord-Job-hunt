@@ -5,12 +5,107 @@ import re
 import socket
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse, urlunsplit
 
 import httpx
 from bs4 import BeautifulSoup
 
 logger = logging.getLogger("url_fetcher")
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+MAX_REDIRECTS = 5
+
+
+def resolve_public_ip(hostname: str) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Phân giải hostname một lần và trả về IP công khai đầu tiên.
+
+    Mọi địa chỉ phân giải được đều phải công khai; nếu có bất kỳ địa chỉ nội bộ
+    nào thì từ chối toàn bộ (fail-closed). IP trả về được dùng để pin kết nối,
+    tránh DNS rebinding giữa bước kiểm tra và bước gửi request.
+    """
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except Exception as e:
+        return None, f"SSRF_BLOCKED: DNS resolution error: {str(e)}"
+
+    if not infos:
+        return None, "SSRF_BLOCKED: DNS resolution returned no addresses"
+
+    chosen: Optional[str] = None
+    for info in infos:
+        ip_raw = str(info[4][0]).split("%", 1)[0]
+        try:
+            ip = ipaddress.ip_address(ip_raw)
+        except ValueError:
+            return None, f"SSRF_BLOCKED: Unparseable resolved address ({ip_raw})"
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            return None, f"SSRF_BLOCKED: Resolved to private or loopback IP ({ip_raw})"
+        if chosen is None:
+            chosen = str(ip)
+
+    return chosen, None
+
+
+def build_pinned_request(url: str) -> Tuple[Optional[Tuple[str, Dict[str, str], Dict[str, str]]], Optional[str]]:
+    """
+    Tạo request đã pin IP cho một URL.
+
+    Trả về (pinned_url, headers, extensions) trong đó:
+    - URL dùng IP đã kiểm tra thay cho hostname (chặn DNS rebinding),
+    - header `Host` giữ hostname gốc,
+    - extension `sni_hostname` giữ TLS SNI + xác thực chứng chỉ theo hostname gốc.
+    """
+    try:
+        parsed = urlparse(url)
+    except ValueError as e:
+        return None, f"INVALID_URL: {str(e)}"
+
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in DEFAULT_PORTS:
+        return None, "INVALID_URL_SCHEME"
+
+    hostname = parsed.hostname
+    if not hostname:
+        return None, "INVALID_HOSTNAME"
+
+    if hostname.lower() in (
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "metadata.google.internal",
+        "169.254.169.254",
+    ):
+        return None, "SSRF_BLOCKED: Cloud metadata or localhost endpoint"
+
+    try:
+        port = parsed.port or DEFAULT_PORTS[scheme]
+    except ValueError:
+        return None, "INVALID_PORT"
+
+    ip, err = resolve_public_ip(hostname)
+    if err or not ip:
+        return None, err or "SSRF_BLOCKED: Unable to resolve hostname"
+
+    is_default_port = port == DEFAULT_PORTS[scheme]
+    host_header = hostname if is_default_port else f"{hostname}:{port}"
+    ip_netloc = f"[{ip}]" if ":" in ip else ip
+    netloc = ip_netloc if is_default_port else f"{ip_netloc}:{port}"
+
+    pinned_url = urlunsplit(
+        (scheme, netloc, parsed.path or "/", parsed.query, "")
+    )
+    extensions = {"sni_hostname": hostname} if scheme == "https" else {}
+    return (pinned_url, {"Host": host_header}, extensions), None
 
 
 def is_safe_public_url(url: str) -> Tuple[bool, Optional[str]]:
@@ -19,34 +114,10 @@ def is_safe_public_url(url: str) -> Tuple[bool, Optional[str]]:
     Chặn các địa chỉ nội bộ, loopback, private ranges, và cloud metadata endpoints.
     Trả về: (is_safe, error_message_hoặc_None)
     """
-    try:
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https"):
-            return False, "INVALID_URL_SCHEME"
-        hostname = parsed.hostname
-        if not hostname:
-            return False, "INVALID_HOSTNAME"
-
-        # Chặn các host đặc biệt và cloud metadata
-        if hostname.lower() in ("localhost", "127.0.0.1", "::1", "metadata.google.internal", "169.254.169.254"):
-            return False, "SSRF_BLOCKED: Cloud metadata or localhost endpoint"
-
-        # Phân giải DNS kiểm tra IP
-        ip_list = socket.getaddrinfo(hostname, None)
-        for item in ip_list:
-            ip_str = item[4][0]
-            ip = ipaddress.ip_address(ip_str)
-            if (
-                ip.is_private
-                or ip.is_loopback
-                or ip.is_link_local
-                or ip.is_reserved
-                or ip.is_multicast
-            ):
-                return False, f"SSRF_BLOCKED: Resolved to private or loopback IP ({ip_str})"
-        return True, None
-    except Exception as e:
-        return False, f"SSRF_BLOCKED: DNS resolution error: {str(e)}"
+    _, err = build_pinned_request(url)
+    if err:
+        return False, err
+    return True, None
 
 
 @dataclass
@@ -142,24 +213,68 @@ class URLFetcher:
                 return vnw_doc
 
         try:
-
-            async def on_response(response: httpx.Response):
-                if response.is_redirect:
-                    next_url = response.headers.get("Location")
-                    if next_url:
-                        target_redirect = str(response.url.join(next_url))
-                        safe, r_err = is_safe_public_url(target_redirect)
-                        if not safe:
-                            raise httpx.RequestError(f"Redirect to unsafe address blocked: {next_url} ({r_err})")
+            # Tự xử lý redirect để mỗi hop đều được kiểm tra + pin IP (chống DNS rebinding).
+            current_url = url
+            response: Optional[httpx.Response] = None
 
             async with httpx.AsyncClient(
                 timeout=timeout,
-                follow_redirects=True,
+                follow_redirects=False,
                 headers=self.DEFAULT_HEADERS,
-                event_hooks={"response": [on_response]},
             ) as client:
-                response = await client.get(url)
-                final_url = str(response.url)
+                for _ in range(MAX_REDIRECTS + 1):
+                    pinned, pin_err = build_pinned_request(current_url)
+                    if not pinned:
+                        return FetchedDocument(
+                            url=url,
+                            final_url=current_url,
+                            status_code=0,
+                            content_type="",
+                            html=None,
+                            title=None,
+                            meta_description=None,
+                            og_title=None,
+                            og_description=None,
+                            json_ld=None,
+                            clean_text="",
+                            fetch_method="failed",
+                            error=pin_err
+                            or "SSRF_BLOCKED: URL target resolves to private or unsafe address",
+                        )
+                    pinned_url, extra_headers, extensions = pinned
+                    response = await client.get(
+                        pinned_url,
+                        headers=extra_headers,
+                        extensions=extensions,
+                    )
+                    if response.is_redirect:
+                        location = response.headers.get("Location")
+                        if not location:
+                            break
+                        current_url = urljoin(current_url, location)
+                        await response.aclose()
+                        response = None
+                        continue
+                    break
+
+                if response is None or response.is_redirect:
+                    return FetchedDocument(
+                        url=url,
+                        final_url=current_url,
+                        status_code=0,
+                        content_type="",
+                        html=None,
+                        title=None,
+                        meta_description=None,
+                        og_title=None,
+                        og_description=None,
+                        json_ld=None,
+                        clean_text="",
+                        fetch_method="failed",
+                        error="TOO_MANY_REDIRECTS",
+                    )
+
+                final_url = current_url
                 status_code = response.status_code
                 content_type = response.headers.get("content-type", "")
 
