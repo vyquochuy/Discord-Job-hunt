@@ -85,8 +85,8 @@ AI Job Hunter Platform — personal job hunting intelligence platform with **Web
   - **Owner-Authorized PDF Embed & Preview**:
     - Native iframe/navigation requests cannot attach Bearer headers; the SPA downloads the PDF via `fetch()` + `URL.createObjectURL(blob)` instead of putting the JWT in the URL.
     - All access requires authentication and resume ownership. UUIDs identify resumes, not public capabilities.
-  - **Admin Password Overwrite Protection**:
-    - Fixed `ensure_admin_superuser()` in `backend/app/main.py` so container restarts never overwrite an existing admin's password if the user is already present in PostgreSQL.
+  - **Admin Bootstrap Without Password Overwrite**:
+    - Superuser promotion is a login-time bootstrap (`backend/app/api/v1/endpoints/auth.py::login_user`): an account whose email matches `ADMIN_EMAIL` and whose password matches `ADMIN_INITIAL_PASSWORD` is created as `is_superuser=True` only when it does not exist yet. Existing accounts are never re-hashed or overwritten from environment defaults, so container restarts cannot reset an admin password. Registration of the configured `ADMIN_EMAIL` is refused to reserve that identity.
 
 ---
 

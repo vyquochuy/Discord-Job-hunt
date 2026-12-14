@@ -2,16 +2,16 @@
 
 **Date:** 2026-10-06  
 **Auditor:** Senior Application Security Engineer & Backend Security Reviewer  
-**Status:** Historical assessment (2026-10-06); source-status reconciliation 2026-11-09, not a fresh exploitation/test run
+**Status:** Historical assessment (2026-10-06); latest source-status reconciliation 2026-12-14, not a fresh exploitation/test run
 **Repository:** `c:\Game\Job-Hunt` (Branch: `main`)
 
 ---
 
-## Current source reconciliation (2026-11-09)
+## Current source reconciliation (2026-12-14)
 
-SEC-01–04 fixes remain present. Historical severity/impact narratives below describe the original assessment, not newly reproduced vulnerabilities. SEC-05 remains an unpinned-DNS design risk: prechecks and redirect checks do not bind the actual httpx connection. SEC-06 is **open architectural exposure**, not mitigated by writing a migration plan: React `frontend/src/api/client.ts` still persists both tokens. SEC-07 has no global network-denial fixture (`backend/tests/conftest.py` only disables rate limiting); individual mocks do not prove suite-wide isolation. No live LLM calls or credential leakage were reproduced in this documentation review.
+SEC-01–04 fixes remain present. Historical severity/impact narratives below describe the original assessment, not newly reproduced vulnerabilities. SEC-05 (TOCTOU DNS rebinding) is now **mitigated in source**: `url_fetcher.build_pinned_request()` resolves once, fails closed on any private/mixed answer, rewrites the request to the validated IP with the original `Host` header plus `sni_hostname`, and re-validates and re-pins every redirect hop; a deterministic DNS regression suite (`backend/tests/test_ssrf_pinning.py`) exists. Treat any future direct `httpx.AsyncClient` outbound call as a regression. SEC-06 is **open architectural exposure**: React `frontend/src/api/client.ts` still persists both tokens in `localStorage`; the migration plan is documented but not implemented. SEC-07 has no global network-denial fixture (`backend/tests/conftest.py` only disables rate limiting); individual mocks do not prove suite-wide isolation. No live LLM calls or credential leakage were reproduced in this documentation review.
 
-PDF access requires an access JWT (Bearer or supported `?token=`) and ownership validation before serving/JIT. Explicit superuser/internal-service privileges remain; a UUID is not a public capability. Query JWT URLs can leak through logs/history and must be treated as credentials. The internal principal is distinct from database users but is still privileged, not a universally tenant-bound identity.
+PDF access requires an access JWT (Bearer only; `?token=` query authentication is rejected and covered by a regression test) and ownership validation before serving/JIT. Explicit superuser/internal-service privileges remain; a UUID is not a public capability. The internal principal is distinct from database users but is still privileged, not a universally tenant-bound identity.
 
 Evidence: `backend/app/core/security.py`, `backend/app/api/v1/endpoints/auth.py`, `resumes.py`, `backend/app/main.py`, `backend/app/services/extraction/url_fetcher.py`, `frontend/src/api/client.ts`, `backend/tests/conftest.py`. Regression files listed below exist; their historical pass claims were not rerun here.
 
@@ -23,7 +23,7 @@ Evidence: `backend/app/core/security.py`, `backend/app/api/v1/endpoints/auth.py`
 | **SEC-02** | Candidate Profile Hijacking During User Registration | **High** | Confirmed Vulnerability | **Resolved (Phase 1)** | `auth.py::register_user` |
 | **SEC-03** | Service Authentication Masquerades as First Database User | **High** | Confirmed Vulnerability | **Resolved (Phase 2)** | `security.py::get_current_user_optional` |
 | **SEC-04** | Overly Permissive CORS Origin Regex for Vercel Subdomains | **Medium** | Confirmed Vulnerability | **Resolved (Phase 3)** | `main.py::CORSMiddleware` |
-| **SEC-05** | TOCTOU DNS Rebinding Window in Outbound URL Ingestion | **Medium** | Plausible Risk | Open | `url_fetcher.py::is_safe_public_url` |
+| **SEC-05** | TOCTOU DNS Rebinding Window in Outbound URL Ingestion | **Medium** | Plausible Risk | **Mitigated in source (IP pinning + per-hop re-validation)** | `url_fetcher.py::build_pinned_request` |
 | **SEC-06** | Browser `localStorage` Token Storage Exposing Refresh Tokens | **Low** | Plausible Risk / Architecture | **Open / migration proposed** | `frontend/src/api/client.ts::setTokens` & `docs/TOKEN_STORAGE_MIGRATION_PLAN.md` |
 | **SEC-07** | Live External LLM Network Calls in Test Suite | **Low** | Confirmed Hygiene / Leak | Open | `backend/tests/` |
 | **SEC-08** | LaTeX Compilation Process Escape (`\write18`) | N/A | False Positive | Mitigated | `latex_compiler.py` (`-no-shell-escape`) |
@@ -50,7 +50,7 @@ Evidence: `backend/app/core/security.py`, `backend/app/api/v1/endpoints/auth.py`
 - **Resolution:** **RESOLVED (Phase 1)**.
   - Endpoint now depends on `get_authenticated_user_or_internal`.
   - Verifies resume ownership via `verify_resume_ownership(resume, cand, _user)`.
-  - Supports Bearer access JWT and `?token=` query param authentication (credential-bearing URL; not inherently leak-proof) for inline browser preview (`<iframe>` / `<embed>`).
+  - Supports Bearer access JWT only. The `?token=` query parameter is rejected (credential-bearing URLs leak via logs/history); the SPA fetches the PDF with `fetch()` + `Authorization: Bearer` and renders a blob URL.
 - **Regression Test:** `backend/tests/test_phase1_authorization_regression.py::test_resume_pdf_download_bola_and_query_token_auth`
 
 ---
@@ -112,16 +112,18 @@ Evidence: `backend/app/core/security.py`, `backend/app/api/v1/endpoints/auth.py`
 
 ### SEC-05: TOCTOU DNS Rebinding Window in Outbound Manual URL Ingestion
 
-- **File Path:** [`backend/app/services/extraction/url_fetcher.py`](file:///c:/Game/Job-Hunt/backend/app/services/extraction/url_fetcher.py#L15-L49)
-- **Symbol:** `is_safe_public_url` & `URLFetcher.fetch`
-- **Relevant Code Behavior:**
-  `is_safe_public_url` resolves the hostname via `socket.getaddrinfo(hostname, None)` and validates that IP is not in private/reserved ranges. Afterwards, `httpx.AsyncClient` executes `await client.get(url)`, triggering a second, independent DNS resolution.
+- **File Path:** [`backend/app/services/extraction/url_fetcher.py`](file:///c:/Game/Job-Hunt/backend/app/services/extraction/url_fetcher.py#L59-L108)
+- **Symbol:** `build_pinned_request` (used by `URLFetcher.fetch`)
+- **Historic Code Behavior (2026-10):**
+  `is_safe_public_url` resolved the hostname via `socket.getaddrinfo(hostname, None)` and validated the IP, after which `httpx.AsyncClient.get(url)` performed a second, independent DNS resolution.
 - **Exploit Preconditions:**
   An attacker sets up a dual-response DNS record with TTL 0 (returning a public IP on DNS query #1, and `127.0.0.1` or `169.254.169.254` on DNS query #2) and submits the URL to `POST /api/v1/jobs/ingest-manual`.
-- **Impact:**
+- **Impact (historical):**
   **Medium**. Bypasses SSRF filtering to interact with internal services on `localhost` or cloud metadata services.
-- **Confidence:** **PLAUSIBLE** (Classic Time-Of-Check to Time-Of-Use design flaw).
-- **Current source evidence (2026-11-09):** Standard `httpx.AsyncClient` has no custom transport binding to the checked IP. Redirect targets are also prechecked, but connections remain unpinned. A bounded deterministic transport/DNS regression is still needed; no exploit was run here.
+- **Current source evidence (2026-12-14):**
+  `build_pinned_request()` performs a single resolution, fails closed when *any* answer is private/loopback/link-local/reserved/multicast, rewrites the request URL to the validated IP, and sends the original hostname via the `Host` header plus a `sni_hostname` TLS extension. `URLFetcher.fetch` follows redirects manually and re-validates + re-pins every hop, so the connected peer is always the validated address. Regression coverage: `backend/tests/test_ssrf_pinning.py` (pinned IP/Host, non-default port, private resolution, mixed public+private, localhost).
+- **Residual risk:** any new outbound HTTP call that bypasses `url_fetcher` (raw `httpx.AsyncClient`) re-opens the window — code review must enforce the single egress helper.
+- **Confidence:** **MITIGATED IN SOURCE** (no live exploit attempted).
 
 ---
 

@@ -123,7 +123,7 @@ graph TD
     - `notifications/`: `NotificationService` and notification provider abstractions.
 
 - **Resume access**: `/api/v1/resumes/{id}/pdf` requires authenticated ownership checks (with existing superuser override), using Bearer or supported iframe query token. UUIDs are not public capabilities. Missing PDFs recompile from PostgreSQL `latex_source` only after authorization; the compiler requires a readable exactly-one-page PDF.
-- **Application safety**: Preparation defaults to simulation and creates READY, not SENT. Real submission (`simulate_only=false`) returns 501 until a transport exists. Manual status changes track externally sent applications; they are not delivery receipts.
+- **Application safety**: Preparation defaults to simulation and creates READY, not SENT. Real submission (`simulate_only=false`) returns 501 until a transport exists. Manual status changes track externally sent applications; they are not delivery receipts. Interview notes are persisted on `application_logs.notes` via `PATCH /api/v1/applications/{id}/notes` and never alter submission status.
 - **Sources**: Current collectors are ITViec, TopCV, Saramin, VietnamWorks, CareerLink, ITNavi, GrowUpWork, Remotive, Upwork and Mock. Saramin replaces historical TopDev (migration `009_rename_topdev_saramin`); legacy source aliases may remain. Market SQL restricts to the seven regional sources plus legacy TopDev and excludes synthetic `growupwork-curated-*` rows, Remotive, Upwork, manual and mock. Blocked sources are reported, never bypassed.
 
 ### 3.3 Background Workers (`backend/app/worker.py` & `daily_runner.py`)

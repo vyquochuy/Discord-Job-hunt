@@ -39,7 +39,7 @@ Source-checked 2026-11-09 against the working tree; policy statements are requir
   - Chốt chặn 1: Frontend Mutex Promise Queue (`this.refreshPromise` trong `ApiClient`).
   - Chốt chặn 2: Backend DB Row-Locking (`SELECT ... FOR UPDATE` trong transaction xoay vòng token).
   - Chốt chặn 3: 15-giây Grace-Period Idempotency (trả về cùng một token kế nhiệm đã cấp, không rẽ nhánh phiên).
-- **Identity Mapping**: User–Candidate is 1–1; tenant-scoped routes resolve the current user's candidate. Resume PDF routes validate Bearer or supported `?token=` access JWTs and check ownership before delivery/JIT; superusers and the explicit internal service principal retain privileged access. A resume UUID alone grants no access. Query JWT URLs are credentials and may leak through logs/history: do not share or log them.
+- **Identity Mapping**: User–Candidate is 1–1; tenant-scoped routes resolve the current user's candidate. Resume PDF routes validate an `Authorization: Bearer` access JWT (query-string `?token=` authentication is rejected) and check ownership before delivery/JIT; superusers and the explicit internal service principal retain privileged access. A resume UUID alone grants no access.
 - **Browser storage**: `frontend/src/api/client.ts` still stores both tokens in localStorage. HttpOnly migration is planned, not implemented; CORS does not prevent same-origin XSS from reading tokens. CORS uses exact configured `ALLOWED_CORS_ORIGINS`, not hosting-provider wildcards.
 - **Revocation boundary**: Refresh-family revocation stops future refreshes, not already-issued access JWTs; authenticated endpoints also load the active user from PostgreSQL.
 
@@ -50,7 +50,7 @@ Source-checked 2026-11-09 against the working tree; policy statements are requir
 | Source                         | Risk                        | Classification | Mitigation                                                                   |
 | :----------------------------- | :-------------------------- | :------------: | :--------------------------------------------------------------------------- |
 | **Job Descriptions (Scraped)** | Prompt Injection, XSS, SSRF | **Untrusted**  | Text normalization, HTML tag stripping, no raw execution, prompt delimiters. |
-| **External URLs in JDs**       | SSRF, Phishing              | **Untrusted**  | Manual ingestion accepts arbitrary HTTP(S) hosts; DNS/IP checks and redirect validation block checked unsafe addresses. Transport DNS pinning is **not implemented** (SEC-05 TOCTOU remains open). |
+| **External URLs in JDs**       | SSRF, Phishing              | **Untrusted**  | Manual ingestion accepts arbitrary HTTP(S) hosts; DNS answers are validated fail-closed and the connection is pinned to the validated IP with the original `Host`/SNI, re-checked on every redirect hop (`url_fetcher.build_pinned_request`). SEC-05 is mitigated in source; any new raw `httpx` egress bypasses the guard. |
 | **Candidate Profile Data**     | Trusted (User-provided)     |  **Trusted**   | Schema validation via Pydantic, stored in PostgreSQL.                        |
 | **Master Resume / Facts**      | Trusted (User-provided)     |  **Trusted**   | Source of Truth for Zero-Hallucination verification.                         |
 

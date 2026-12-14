@@ -1,5 +1,35 @@
 # In Progress
 
+## Audit quick wins (2026-12-14)
+
+Findings from `docs/AUDIT_2026-12-14.md` addressed in this pass:
+
+1. **Password policy** — `UserCreate.password` is now `min_length=10, max_length=128`; `UserLogin.password` is bounded at `max_length=128` so oversized payloads cannot inflate Argon2id cost. `AuthModal` validates and labels the 10-character minimum. New `backend/tests/test_password_policy.py`.
+2. **Query-parameter bounds** — `GET /jobs` (`keyword`, `location` max 200; `source` max 50), `POST /jobs/collect` (`source` max 50) and `POST /jobs/daily-batch` (`scan_mode` max 20) now reject oversized input with 422.
+3. **Rate limits on expensive mutations** — `POST /applications/apply/{job_id}` 10/min, `POST /matches/calculate/{job_id}` 20/min, `POST /matches/calculate-all` 2/min, `POST /jobs/collect` 2/min, `POST /jobs/daily-batch` 2/min (the last two remain admin-secret gated).
+4. **Self-hosted webfonts** — Be Vietnam Pro + Manrope (latin + vietnamese subsets) are generated into `frontend/src/styles/fonts.css` and `frontend/public/fonts/*.woff2` (16 files, ~261 KB total, `font-display: swap`). `index.css` no longer `@import`s Google Fonts, so there is no render-blocking third-party request and the strict CSP (`font-src 'self' data:`) is satisfied. FastAPI now mounts `/fonts` and caches it immutably like `/assets`.
+5. **Market empty state** — `MarketView` renders `EmptyState` ("Chưa có dữ liệu thị trường" + retry) when `meta.status === 'empty'` instead of panels with zeroed metrics.
+6. **Touch targets ≥ 44 px** — `Button` sizes are `h-11`/`h-10`/`h-9` on mobile (`sm:` restores the previous compact heights); `Input`/`Select` are `h-11 sm:h-9`; icon-only logout, toast dismiss and mobile menu buttons get `min-h-11 min-w-11` on mobile.
+7. **Docs truth** — `security/FINDINGS.md` now records SEC-05 as mitigated in source (IP pinning + per-hop validation, `tests/test_ssrf_pinning.py`), states PDF access is Bearer-only (`?token=` rejected), and keeps SEC-06/SEC-07 open with accurate scope. `AGENTS.md` replaces the removed `ensure_admin_superuser()` reference with the login-time admin bootstrap in `auth.py`.
+
+Verification after the change: backend `python -m pytest -q` → **344 passed, 1 skipped**; correctness Ruff clean; `npx tsc -b` and `npm run build` pass (JS 451.65 kB / 129.46 kB gzip, CSS 55.40 kB / 10.44 kB gzip). No commit or deployment performed. The refresh token still lives in `localStorage` (SEC-06) and the worker-plan mismatch in `render.yaml` are intentionally left for the structural phase.
+
+## Ponytail review remediation (2026-12-14)
+
+All nine findings in `docs/fix-plan/ponytail-review.md` are addressed:
+
+- #1 Interview notes persist: new nullable `application_logs.notes` column, `PATCH /api/v1/applications/{id}/notes`, `application_service.update_application_notes`, and `ApplicationsPage` now calls the API with real saving/error toasts (blank input clears the note). Notes never change status or `sent_at`.
+- #2 Background daily batch is Redis-backed: `app/services/daily_batch_queue.py` stores run state in TTL hashes (`daily-batch:run:*`) and a `daily-batch:queue` list; `worker.py` runs `run_daily_batch_queue_consumer`; `POST /jobs/daily-batch?background=true` returns 202 with a `QUEUED` record and `GET /jobs/daily-batch/{run_id}` reads Redis. Redis-unavailable dev/test keeps a bounded in-process fallback.
+- #3 SSRF DNS rebinding closed: `url_fetcher.build_pinned_request` resolves once, validates every A/AAAA answer fail-closed, rewrites the URL to the validated IP, keeps the original `Host` header and `sni_hostname` TLS extension, and follows redirects manually so each hop is re-validated. `is_safe_public_url` delegates to it.
+- #4 Keyword search indexing: pg_trgm GIN indexes on `jobs.title`, `normalized_title`, `company_name`, `description` (migration `011_application_notes_and_search_indexes`), matching the existing leading-wildcard ILIKE filter.
+- #5 Jobs sort: "Độ phù hợp cao nhất" now loads the authenticated user's match scores from `/api/v1/matches` and sorts by them (guests get an explicit date-sorted fallback note) instead of silently sorting by date.
+- #6 `ApplicationsPage` clamps the rendered page and moves `setPage` into `useEffect`, removing render-phase state updates.
+- #7 New regression tests: `tests/test_purge_and_jit_pdf.py` (matches-only purge isolation + JIT PDF recompile from `latex_source`) and `tests/test_application_notes.py` (persist, clear, 404).
+- #8 `get_candidate_for_current_user` is a single dependency in `app/core/security.py`; the duplicate copies in `resumes.py` and `applications.py` are deleted.
+- #9 `SystemService.clean_storage_artifacts` reuses `latex_compiler.get_storage_root()` (plus legacy directories) so purge removes the files the compiler actually wrote.
+
+Verification: backend `python -m pytest -q` → **340 passed, 1 skipped**; correctness Ruff clean on all touched files; frontend `npx tsc -b` and `npm run build` pass. No commit or deployment performed.
+
 ## P0 backend security remediation (2026-12-13)
 
 - F-01: `get_current_user_optional` / `get_authenticated_user_or_internal` no longer accept `?token=`; standard APIs only accept `Authorization: Bearer` (plus the explicit `X-Internal-Secret` service principal). `/api/v1/matches/*?token=...` returns 401. The SPA previews/downloads PDFs through `fetch()` + `URL.createObjectURL(blob)` so the JWT never enters a URL.
