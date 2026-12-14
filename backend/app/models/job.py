@@ -213,6 +213,32 @@ class Job(Base):
     __table_args__ = (
         Index("ix_jobs_company_title", "normalized_company", "normalized_title"),
         Index("ix_jobs_status_created_at", "status", "created_at"),
+        # GIN trigram indexes keep leading-wildcard ILIKE searches from scanning
+        # every long job description row on PostgreSQL (pg_trgm).
+        Index(
+            "ix_jobs_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_jobs_normalized_title_trgm",
+            "normalized_title",
+            postgresql_using="gin",
+            postgresql_ops={"normalized_title": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_jobs_company_trgm",
+            "company_name",
+            postgresql_using="gin",
+            postgresql_ops={"company_name": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_jobs_description_trgm",
+            "description",
+            postgresql_using="gin",
+            postgresql_ops={"description": "gin_trgm_ops"},
+        ),
     )
 
 

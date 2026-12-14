@@ -16,6 +16,7 @@ from app.services.collectors.saramin_adapter import SaraminJobCollector
 from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.upwork_adapter import UpworkJobCollector
 from app.services.collectors.vietnamworks_adapter import VietnamWorksJobCollector
+from app.services.daily_batch_queue import run_daily_batch_queue_consumer
 from app.services.daily_runner import daily_batch_runner
 from app.services.ingestion_pipeline import ingestion_pipeline
 from app.services.matching.match_queue import MATCH_QUEUE_KEY, process_batch_match_payload
@@ -130,7 +131,11 @@ async def main(run_once: bool = False, daily_batch: bool = False, interval_secon
             logger.info(f"Sleeping for {interval_seconds} seconds until next cycle...")
             await asyncio.sleep(interval_seconds)
 
-    await asyncio.gather(_collection_loop(), run_match_queue_consumer())
+    await asyncio.gather(
+        _collection_loop(),
+        run_match_queue_consumer(),
+        run_daily_batch_queue_consumer(),
+    )
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 import asyncio
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
@@ -42,6 +41,13 @@ from app.services.collectors.saramin_adapter import SaraminJobCollector
 from app.services.collectors.topcv_adapter import TopCVJobCollector
 from app.services.collectors.upwork_adapter import UpworkJobCollector
 from app.services.collectors.vietnamworks_adapter import VietnamWorksJobCollector
+from app.services.daily_batch_queue import (
+    build_run_record,
+    enqueue_daily_batch,
+    get_daily_batch_run,
+    register_local_run,
+    run_local_daily_batch,
+)
 from app.services.ingestion_pipeline import ingestion_pipeline
 from app.services.job_filters import get_job_filters
 from app.services.manual_ingestion_service import manual_ingestion_service
@@ -49,17 +55,14 @@ from app.services.saved_job_service import saved_job_service
 
 router = APIRouter()
 
-# Lightweight in-memory tracker for background daily-batch runs
-_SCAN_RUNS: Dict[str, Dict[str, Any]] = {}
-
 
 @router.get("", response_model=JobListResponse)
 async def list_jobs(
-    keyword: Optional[str] = Query(None, description="Tìm kiếm theo tiêu đề, công ty hoặc mô tả"),
+    keyword: Optional[str] = Query(None, max_length=200, description="Tìm kiếm theo tiêu đề, công ty hoặc mô tả"),
     work_mode: Optional[WorkModeEnum] = Query(None, description="Hình thức làm việc: ONSITE, HYBRID, REMOTE"),
     level: Optional[JobLevelEnum] = Query(None, description="Cấp bậc: INTERN, FRESHER, JUNIOR, MID, SENIOR, LEAD"),
-    location: Optional[str] = Query(None, description="Địa điểm (ví dụ: 'Ho Chi Minh City', 'Hanoi')"),
-    source: Optional[str] = Query(None, description="Nguồn tin tuyển dụng: topcv, itviec, careerlink, remotive, mock"),
+    location: Optional[str] = Query(None, max_length=200, description="Địa điểm (ví dụ: 'Ho Chi Minh City', 'Hanoi')"),
+    source: Optional[str] = Query(None, max_length=50, description="Nguồn tin tuyển dụng: topcv, itviec, careerlink, remotive, mock"),
     page: int = Query(1, ge=1, description="Số trang (bắt đầu từ 1)"),
     page_size: int = Query(20, ge=1, le=100, description="Số lượng job mỗi trang"),
     db: AsyncSession = Depends(get_db),
@@ -217,8 +220,10 @@ async def get_job_detail(
 
 
 @router.post("/collect")
+@limiter.limit("2/minute")
 async def trigger_collection(
-    source: str = Query("mock", description="Nguồn thu thập: 'mock', 'remotive', 'itviec', 'careerlink', 'topcv'"),
+    request: Request,
+    source: str = Query("mock", max_length=50, description="Nguồn thu thập: 'mock', 'remotive', 'itviec', 'careerlink', 'topcv'"),
     limit: int = Query(5, ge=1, le=50, description="Số lượng tin tối đa thu thập (bỏ qua khi full_scan=true)"),
     full_scan: bool = Query(
         False,
@@ -282,9 +287,11 @@ async def trigger_collection(
 
 
 @router.post("/daily-batch")
+@limiter.limit("2/minute")
 async def trigger_daily_batch(
+    request: Request,
     limit_per_source: int = Query(50, ge=1, le=500, description="Số lượng tin tối đa mỗi nguồn cho custom/legacy scan"),
-    scan_mode: Optional[str] = Query(None, description="quick | standard | full | custom"),
+    scan_mode: Optional[str] = Query(None, max_length=20, description="quick | standard | full | custom"),
     background: bool = Query(False, description="Chạy nền trả về 202 Accepted + run_id để tránh timeout proxy"),
     db: AsyncSession = Depends(get_db),
     _auth: bool = Depends(verify_admin_access),
@@ -301,35 +308,17 @@ async def trigger_daily_batch(
 
     if background:
         run_id = str(uuid.uuid4())
-        _SCAN_RUNS[run_id] = {
-            "run_id": run_id,
-            "status": "RUNNING",
-            "scan_mode": scan_mode or "legacy",
-            "started_at": datetime.now(timezone.utc).isoformat(),
-            "finished_at": None,
-            "summary": None,
-            "error": None,
-        }
-
-        async def _run_bg():
-            try:
-                summary = await daily_batch_runner.run_daily_batch(
-                    session=None,
-                    limit_per_source=limit_per_source,
-                    scan_mode=scan_mode,
-                )
-                _SCAN_RUNS[run_id]["status"] = "COMPLETED"
-                _SCAN_RUNS[run_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
-                _SCAN_RUNS[run_id]["summary"] = summary.model_dump(mode="json")
-            except Exception as exc:
-                _SCAN_RUNS[run_id]["status"] = "FAILED"
-                _SCAN_RUNS[run_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
-                _SCAN_RUNS[run_id]["error"] = str(exc)
-
-        asyncio.create_task(_run_bg())
+        record = build_run_record(run_id, scan_mode)
+        enqueued = await enqueue_daily_batch(run_id, limit_per_source, scan_mode)
+        if not enqueued:
+            # Dev/test fallback when Redis is unavailable: bounded local registry.
+            register_local_run(record)
+            asyncio.create_task(
+                run_local_daily_batch(run_id, limit_per_source, scan_mode)
+            )
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
-            content=_SCAN_RUNS[run_id],
+            content=record,
         )
 
     summary = await daily_batch_runner.run_daily_batch(
@@ -346,7 +335,7 @@ async def get_daily_batch_status(
     _auth: bool = Depends(verify_admin_access),
 ):
     """Kiểm tra trạng thái một lượt chạy Daily Batch ở chế độ background."""
-    run = _SCAN_RUNS.get(run_id)
+    run = await get_daily_batch_run(run_id)
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scan run '{run_id}' not found")
     return run
