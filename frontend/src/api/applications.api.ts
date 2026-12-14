@@ -26,3 +26,10 @@ export function updateApplicationStatus(
     error_message: errorMessage,
   });
 }
+
+export function updateApplicationNotes(
+  appId: string,
+  notes: string | null
+): Promise<Application> {
+  return client.patch(`/applications/${appId}/notes`, { notes });
+}

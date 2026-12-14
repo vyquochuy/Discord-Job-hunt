@@ -2,16 +2,19 @@ import logging
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_authenticated_user_or_internal
-from app.models.candidate import Candidate
+from app.core.limiter import limiter
+from app.core.security import (
+    get_authenticated_user_or_internal,
+    get_candidate_for_current_user,
+)
 from app.models.user import User
-from app.repositories.candidate import CandidateRepository
 from app.schemas.resume import (
     ApplicationLogResponse,
+    ApplicationNotesUpdateRequest,
     ApplicationStatusUpdateRequest,
     ApplicationSubmitRequest,
 )
@@ -21,19 +24,10 @@ logger = logging.getLogger("applications")
 router = APIRouter()
 
 
-async def get_candidate_for_current_user(
-    db: AsyncSession, current_user: User
-) -> Candidate:
-    candidate = await CandidateRepository.get_profile_by_user(db, current_user.id)
-    if not candidate:
-        candidate = await CandidateRepository.get_or_create_for_user(
-            db, current_user.id, full_name=current_user.full_name, email=current_user.email
-        )
-    return candidate
-
-
 @router.post("/apply/{job_id}", response_model=ApplicationLogResponse)
+@limiter.limit("10/minute")
 async def submit_job_application(
+    request: Request,
     job_id: uuid.UUID,
     payload: ApplicationSubmitRequest = Body(default_factory=ApplicationSubmitRequest),
     db: AsyncSession = Depends(get_db),
@@ -133,6 +127,32 @@ async def update_application_status(
         app_id=id,
         new_status=payload.status,
         error_message=payload.error_message,
+        candidate_id=cand.id if not _user.is_superuser else None,
+    )
+    if not app_log:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application with ID {id} not found",
+        )
+    return app_log
+
+
+@router.patch("/{id}/notes", response_model=ApplicationLogResponse)
+async def update_application_notes(
+    id: uuid.UUID,
+    payload: ApplicationNotesUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_authenticated_user_or_internal),
+):
+    """
+    Lưu ghi chú phỏng vấn cho một đơn ứng tuyển (có kiểm tra quyền sở hữu).
+    Không thay đổi trạng thái hay trạng thái gửi đơn.
+    """
+    cand = await get_candidate_for_current_user(db, _user)
+    app_log = await application_service.update_application_notes(
+        session=db,
+        app_id=id,
+        notes=payload.notes,
         candidate_id=cand.id if not _user.is_superuser else None,
     )
     if not app_log:

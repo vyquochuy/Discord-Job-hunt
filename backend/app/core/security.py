@@ -435,3 +435,27 @@ async def verify_profile_access(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+
+async def get_candidate_for_current_user(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_authenticated_user_or_internal),
+):
+    """
+    Resolve the Candidate row owned by the current user (1–1), bootstrapping it
+    on first use. Single shared implementation for all tenant-scoped endpoints.
+    """
+    from app.models.candidate import Candidate  # local import avoids model import cycles
+    from app.repositories.candidate import CandidateRepository
+
+    candidate: Optional[Candidate] = await CandidateRepository.get_profile_by_user(
+        db, current_user.id
+    )
+    if not candidate:
+        candidate = await CandidateRepository.get_or_create_for_user(
+            db,
+            current_user.id,
+            full_name=current_user.full_name,
+            email=current_user.email,
+        )
+    return candidate
+

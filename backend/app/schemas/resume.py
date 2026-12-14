@@ -121,6 +121,7 @@ class ApplicationLogResponse(BaseModel):
     body: Optional[str] = None
     sent_at: Optional[datetime] = None
     error_message: Optional[str] = None
+    notes: Optional[str] = None
     created_at: datetime
 
 
@@ -135,4 +136,8 @@ class ApplicationSubmitRequest(BaseModel):
 class ApplicationStatusUpdateRequest(BaseModel):
     status: ApplicationStatusEnum
     error_message: Optional[str] = None
+
+
+class ApplicationNotesUpdateRequest(BaseModel):
+    notes: Optional[str] = Field(None, max_length=5000, description="Ghi chú phỏng vấn (null để xóa)")
 

@@ -193,6 +193,7 @@ class ApplicationService:
         new_status: ApplicationStatusEnum,
         error_message: Optional[str] = None,
         candidate_id: Optional[uuid.UUID] = None,
+        notes: Optional[str] = None,
     ) -> Optional[ApplicationLog]:
         """Track lifecycle with ownership checks; SENT records an explicit external action, never sends."""
         app_log = await cls.get_application_by_id(session, app_id, candidate_id=candidate_id)
@@ -202,9 +203,30 @@ class ApplicationService:
         app_log.status = new_status
         if error_message is not None:
             app_log.error_message = error_message
+        if notes is not None:
+            app_log.notes = notes
         if new_status == ApplicationStatusEnum.SENT and not app_log.sent_at:
             app_log.sent_at = datetime.now(timezone.utc)
 
+        await session.commit()
+        await session.refresh(app_log)
+        return app_log
+
+    @classmethod
+    async def update_application_notes(
+        cls,
+        session: AsyncSession,
+        app_id: uuid.UUID,
+        notes: Optional[str],
+        candidate_id: Optional[uuid.UUID] = None,
+    ) -> Optional[ApplicationLog]:
+        """Persist interview notes only; never changes status or submission state."""
+        app_log = await cls.get_application_by_id(session, app_id, candidate_id=candidate_id)
+        if not app_log:
+            return None
+
+        cleaned = notes.strip() if isinstance(notes, str) else notes
+        app_log.notes = cleaned or None
         await session.commit()
         await session.refresh(app_log)
         return app_log

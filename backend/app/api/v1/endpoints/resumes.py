@@ -11,11 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.limiter import limiter
-from app.core.security import get_authenticated_user_or_internal
+from app.core.security import (
+    get_authenticated_user_or_internal,
+    get_candidate_for_current_user,
+)
 from app.models.candidate import Candidate
 from app.models.resume import ResumeStatusEnum, TailoredResume
 from app.models.user import User
-from app.repositories.candidate import CandidateRepository
 from app.schemas.resume import (
     TailoredResumeResponse,
     TailorResumeRequest,
@@ -26,21 +28,6 @@ from app.services.tailoring.resume_service import resume_service
 
 logger = logging.getLogger("resumes")
 router = APIRouter()
-
-
-async def get_candidate_for_current_user(
-    db: AsyncSession, current_user: User
-) -> Candidate:
-    """
-    Resolve Candidate sở hữu bởi current_user.
-    Nếu chưa có, tự động bootstrap 1-1 Candidate cho user đó.
-    """
-    candidate = await CandidateRepository.get_profile_by_user(db, current_user.id)
-    if not candidate:
-        candidate = await CandidateRepository.get_or_create_for_user(
-            db, current_user.id, full_name=current_user.full_name, email=current_user.email
-        )
-    return candidate
 
 
 def verify_resume_ownership(

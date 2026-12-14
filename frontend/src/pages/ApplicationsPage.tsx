@@ -40,6 +40,7 @@ export const ApplicationsPage: React.FC = () => {
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
 
   // UX filters (client-side; backend trả về danh sách thô, FE đối soát & phân trang)
   const [search, setSearch] = useState('');
@@ -82,10 +83,16 @@ export const ApplicationsPage: React.FC = () => {
   }, [applications, search, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paginated = useMemo(() => {
+  // Clamp for rendering instead of calling setPage during render (React warnings).
+  const safePage = Math.min(page, totalPages);
+  const paginated = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
+
+  useEffect(() => {
     if (page > totalPages) setPage(totalPages);
-    return filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  }, [filtered, page, totalPages]);
+  }, [page, totalPages]);
 
   const handleStatusChange = async (appId: string, newStatus: ApplicationStatus) => {
     setUpdatingId(appId);
@@ -110,8 +117,27 @@ export const ApplicationsPage: React.FC = () => {
     );
   };
 
-  const handleSaveNotes = (_appId: string) => {
-    showToast('Đã lưu ghi chú phỏng vấn!', 'success');
+  const handleSaveNotes = async (appId: string) => {
+    const current =
+      notes[appId] ?? applications.find((app) => app.id === appId)?.notes ?? '';
+    setSavingNoteId(appId);
+    try {
+      const updated = await applicationsApi.updateApplicationNotes(appId, current);
+      setApplications((prev) =>
+        prev.map((app) => (app.id === appId ? { ...app, notes: updated.notes ?? null } : app))
+      );
+      setNotes((prev) => {
+        const next = { ...prev };
+        delete next[appId];
+        return next;
+      });
+      showToast('Đã lưu ghi chú phỏng vấn!', 'success');
+    } catch (err: unknown) {
+      const e = err as Error;
+      showToast(`Không thể lưu ghi chú: ${e.message}`, 'error');
+    } finally {
+      setSavingNoteId(null);
+    }
   };
 
   const getStatusBadge = (status: ApplicationStatus) => {
@@ -257,10 +283,11 @@ export const ApplicationsPage: React.FC = () => {
                       />
                       <button
                         type="button"
+                        disabled={savingNoteId === app.id}
                         onClick={() => handleSaveNotes(app.id)}
-                        className="mt-1 text-[10px] text-primary font-medium hover:underline"
+                        className="mt-1 text-[10px] text-primary font-medium hover:underline disabled:opacity-50 disabled:no-underline"
                       >
-                        Lưu ghi chú
+                        {savingNoteId === app.id ? 'Đang lưu...' : 'Lưu ghi chú'}
                       </button>
                     </td>
                     <td className="p-4 text-right whitespace-nowrap">
@@ -316,10 +343,11 @@ export const ApplicationsPage: React.FC = () => {
                   />
                   <button
                     type="button"
+                    disabled={savingNoteId === app.id}
                     onClick={() => handleSaveNotes(app.id)}
-                    className="text-[10px] text-primary font-medium hover:underline"
+                    className="text-[10px] text-primary font-medium hover:underline disabled:opacity-50 disabled:no-underline"
                   >
-                    Lưu ghi chú
+                    {savingNoteId === app.id ? 'Đang lưu...' : 'Lưu ghi chú'}
                   </button>
                 </div>
 
