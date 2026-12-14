@@ -30,7 +30,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           required={required}
           className={cn(
             'w-full bg-surface border border-border rounded-md text-sm text-text-primary',
-            'h-9 px-3 transition-colors duration-150',
+            'h-11 sm:h-9 px-3 transition-colors duration-150',
             'focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary',
             'disabled:bg-surface-2 disabled:text-text-muted disabled:cursor-not-allowed',
             error && 'border-danger focus:border-danger focus:ring-danger/20',

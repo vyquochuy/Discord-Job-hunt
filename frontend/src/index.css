@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+/* Self-hosted Be Vietnam Pro + Manrope (latin + vietnamese subsets), no third-party
+   font CDN — keeps the strict CSP and removes a render-blocking cross-origin request. */
+@import './styles/fonts.css';
 
 @tailwind base;
 @tailwind components;

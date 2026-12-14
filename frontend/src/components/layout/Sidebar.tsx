@@ -203,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 onClick={logout}
                 title="Đăng xuất"
-                className="text-text-muted hover:text-danger p-1 rounded-md hover:bg-danger-50 transition-colors flex-shrink-0"
+                className="text-text-muted hover:text-danger p-1 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-md hover:bg-danger-50 transition-colors flex-shrink-0"
               >
                 <LogOut className="w-4 h-4" />
                 <span className="sr-only">Đăng xuất</span>

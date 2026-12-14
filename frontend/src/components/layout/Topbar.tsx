@@ -72,7 +72,7 @@ export const Topbar: React.FC<TopbarProps> = ({ activeView, onOpenMobileDrawer }
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onOpenMobileDrawer}
-          className="lg:hidden p-2 rounded-md text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40"
+          className="lg:hidden min-h-11 min-w-11 inline-flex items-center justify-center p-2 rounded-md text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40"
           aria-label="Mở menu điều hướng"
         >
           <Menu className="w-5 h-5" />

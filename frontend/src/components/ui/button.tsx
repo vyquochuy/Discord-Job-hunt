@@ -23,11 +23,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       critical: 'bg-critical text-white hover:bg-critical-800 shadow-subtle focus-visible:ring-critical/40',
     };
 
+    // Touch targets stay >= 44px (h-11) on mobile and tighten to the original
+    // compact heights from the sm breakpoint, where a pointer is more precise.
     const sizeStyles: Record<ButtonSize, string> = {
-      xs: 'h-7 px-2 text-xs gap-1.5 rounded-sm',
-      sm: 'h-8 px-3 text-xs sm:text-sm gap-1.5 rounded-md',
-      md: 'h-9 px-3.5 text-sm gap-2 rounded-md',
-      lg: 'h-10 px-4 text-base gap-2 rounded-lg',
+      xs: 'h-9 sm:h-7 px-2 text-xs gap-1.5 rounded-sm',
+      sm: 'h-10 sm:h-8 px-3 text-xs sm:text-sm gap-1.5 rounded-md',
+      md: 'h-11 sm:h-9 px-3.5 text-sm gap-2 rounded-md',
+      lg: 'h-11 sm:h-10 px-4 text-base gap-2 rounded-lg',
     };
 
     return (

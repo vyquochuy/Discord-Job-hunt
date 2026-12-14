@@ -67,7 +67,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               <div className="flex-1 text-xs sm:text-sm font-medium leading-snug">{toast.message}</div>
               <button
                 onClick={() => removeToast(toast.id)}
-                className="text-text-muted hover:text-text-secondary rounded p-0.5 transition-colors"
+                className="text-text-muted hover:text-text-secondary rounded p-0.5 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center transition-colors"
                 aria-label="Đóng thông báo"
               >
                 <X className="w-3.5 h-3.5" />

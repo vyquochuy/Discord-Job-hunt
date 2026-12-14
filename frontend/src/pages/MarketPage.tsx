@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -9,6 +9,7 @@ import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { MetricCardSkeleton, Skeleton } from '../components/ui/skeleton';
+import { EmptyState } from '../components/ui/empty-state';
 import { getMarketFilters, getMarketTab } from '../api/market.api';
 import type { FilterOption, Granularity, MarketFilters, MarketQuery, MarketResponses, MarketTab, SkillsOptions } from '../types/market';
 import { useMarketQuery } from './market/useMarketQuery';
@@ -144,6 +145,21 @@ function MarketView<K extends MarketTab>({ tab, query, revision, children }: { t
           <Skeleton className="h-44 w-full" />
         </Card>
       </div>
+    );
+  }
+  if (state.data.meta.status === 'empty') {
+    return (
+      <EmptyState
+        icon={<BarChart3 className="h-6 w-6" />}
+        title="Chưa có dữ liệu thị trường"
+        description="Bộ lọc hiện tại không khớp tin tuyển dụng nào. Hãy xóa bớt bộ lọc hoặc chạy Daily Batch để thu thập dữ liệu mới."
+        action={
+          <Button variant="outline" size="sm" onClick={() => setRetry(r => r + 1)}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Thử lại
+          </Button>
+        }
+      />
     );
   }
   return <>{children(state.data)}<Notice meta={state.data.meta} /></>;

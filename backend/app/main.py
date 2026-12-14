@@ -156,6 +156,9 @@ def resolve_cache_control(path: str) -> Optional[str]:
         return NO_STORE_CACHE_CONTROL
     if normalized.startswith("/assets/"):
         return IMMUTABLE_ASSET_CACHE_CONTROL
+    if normalized.startswith("/fonts/"):
+        # Versioned, content-stable woff2 files → long-lived cache like /assets/*.
+        return IMMUTABLE_ASSET_CACHE_CONTROL
     first_segment = normalized.lstrip("/").split("/")[0].lower()
     if first_segment in FRONTEND_ROUTES:
         return NO_STORE_CACHE_CONTROL
@@ -252,6 +255,9 @@ dist_dir = frontend_dir / "dist"
 if dist_dir.is_dir():
     if (dist_dir / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=str(dist_dir / "assets")), name="assets")
+    # Self-hosted webfonts live in frontend/public/fonts and are copied to dist/fonts.
+    if (dist_dir / "fonts").is_dir():
+        app.mount("/fonts", StaticFiles(directory=str(dist_dir / "fonts")), name="fonts")
     app.mount("/static", StaticFiles(directory=str(dist_dir)), name="static")
 
 
