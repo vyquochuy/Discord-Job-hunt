@@ -263,8 +263,11 @@ jobs:
           # connection, so real secrets are used when configured and harmless
           # placeholders otherwise (no token is signed during a migration).
           ENVIRONMENT: production
-          INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET || 'migration-runner-placeholder' }}
-          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'migration-runner-placeholder' }}
+          # Validators require >=32 chars for non-development environments.
+          # These are inert, committed placeholders: a migration never signs a
+          # token, and real secrets are used automatically when configured.
+          INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET || 'migration-runner-inert-placeholder-not-a-secret' }}
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'migration-runner-inert-placeholder-not-a-secret' }}
         run: |
           cd backend
 
