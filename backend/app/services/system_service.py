@@ -25,6 +25,7 @@ from app.models.resume import (
 from app.models.saved_job import SavedJob
 from app.services.candidate import CandidateService
 from app.services.normalization.skill_normalizer import skill_normalizer
+from app.services.tailoring.latex_compiler import latex_compiler
 
 logger = logging.getLogger("system_service")
 
@@ -47,22 +48,40 @@ class SystemService:
 
     @staticmethod
     def clean_storage_artifacts() -> int:
-        """Dọn dẹp toàn bộ tệp tin PDF/TeX/MD tạm trong thư mục storage/resumes."""
-        storage_root = Path(__file__).resolve().parent.parent.parent / "storage"
+        """
+        Dọn dẹp toàn bộ tệp tin PDF/TeX/MD tạm trong thư mục storage.
+
+        Dùng đúng thư mục mà LaTeXCompiler thực sự ghi ra (có thể là
+        /app/storage/resumes, <repo>/backend/storage/resumes hoặc /tmp/jobhunter_resumes)
+        thay vì tự suy đoán đường dẫn, để purge không bỏ sót artifact.
+        """
+        roots: list[Path] = []
+        try:
+            roots.append(Path(latex_compiler.get_storage_root()))
+        except Exception as e:  # pragma: no cover - defensive fallback
+            logger.warning(f"Unable to resolve LaTeX storage root: {e}")
+
+        legacy_root = Path(__file__).resolve().parent.parent.parent / "storage"
+        roots.extend([legacy_root / "resumes", legacy_root / "tailored_resumes"])
+
         removed_count = 0
-        if storage_root.exists():
-            for sub_dir in ["resumes", "tailored_resumes"]:
-                target = storage_root / sub_dir
-                if target.exists() and target.is_dir():
-                    for item in target.iterdir():
-                        try:
-                            if item.is_dir():
-                                shutil.rmtree(item, ignore_errors=True)
-                            else:
-                                item.unlink(missing_ok=True)
-                            removed_count += 1
-                        except Exception as e:
-                            logger.warning(f"Error removing storage artifact {item}: {e}")
+        seen: set[Path] = set()
+        for target in roots:
+            target = target.resolve() if target.exists() else target
+            if target in seen:
+                continue
+            seen.add(target)
+            if not target.exists() or not target.is_dir():
+                continue
+            for item in target.iterdir():
+                try:
+                    if item.is_dir():
+                        shutil.rmtree(item, ignore_errors=True)
+                    else:
+                        item.unlink(missing_ok=True)
+                    removed_count += 1
+                except Exception as e:
+                    logger.warning(f"Error removing storage artifact {item}: {e}")
         return removed_count
 
     @classmethod

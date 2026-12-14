@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractErrorMessage } from '../api/client';
 import * as jobsApi from '../api/jobs.api';
+import * as matchesApi from '../api/matches.api';
 import { Job, JobFilterParams, JobFiltersResponse } from '../types/job';
 import { PageHeader } from '../components/layout/PageHeader';
 import { JobCard } from '../components/jobs/JobCard';
@@ -105,6 +106,36 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   const [level, setLevel] = useState(initialParams.level);
   const [source, setSource] = useState(initialParams.source);
   const [location, setLocation] = useState(initialParams.location);
+
+  // Match scores for "Độ phù hợp cao nhất" (GET /jobs has no per-user score).
+  const [matchScores, setMatchScores] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (sort !== 'match_score' || !isAuthenticated) {
+      return;
+    }
+    let active = true;
+    (async () => {
+      const scores: Record<string, number> = {};
+      try {
+        for (let p = 1; p <= 3; p++) {
+          const res = await matchesApi.listMatches(p, 100);
+          const items = res?.items ?? [];
+          for (const item of items) scores[item.job_id] = item.score;
+          if (items.length < 100 || p * 100 >= (res?.total ?? 0)) break;
+        }
+        if (active) setMatchScores(scores);
+      } catch (err: unknown) {
+        if (active) {
+          setMatchScores({});
+          showToast(`Không thể tải điểm phù hợp: ${extractErrorMessage(err)}`, 'error');
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [sort, isAuthenticated, showToast]);
 
   useEffect(() => {
     setPage(initialParams.page);
@@ -220,8 +251,11 @@ export const JobsPage: React.FC<JobsPageProps> = ({
         return sb - sa;
       });
     } else if (sort === 'match_score') {
-      // Danh sách tin công không chứa điểm so khớp per-tin; giữ thứ tự mới nhất làm fallback.
+      // Sắp xếp theo điểm phù hợp của người dùng hiện tại; tin chưa có điểm xuống cuối.
       list.sort((a, b) => {
+        const sa = matchScores[a.id] ?? -1;
+        const sb = matchScores[b.id] ?? -1;
+        if (sb !== sa) return sb - sa;
         const da = new Date(a.posted_at || a.created_at || 0).getTime();
         const db = new Date(b.posted_at || b.created_at || 0).getTime();
         return db - da;
@@ -234,7 +268,7 @@ export const JobsPage: React.FC<JobsPageProps> = ({
       });
     }
     return list;
-  }, [jobs, sort]);
+  }, [jobs, sort, matchScores]);
 
   const handleResetFilters = () => {
     setKeyword('');
@@ -297,6 +331,11 @@ export const JobsPage: React.FC<JobsPageProps> = ({
               options={SORT_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
               className="max-w-[170px] shrink-0"
             />
+            {sort === 'match_score' && !isAuthenticated && (
+              <p className="text-[11px] text-text-muted shrink-0">
+                Đăng nhập để sắp xếp theo điểm phù hợp; hiện sắp xếp theo ngày đăng.
+              </p>
+            )}
 
             {/* Tab toggle: Tất cả / Đã lưu */}
             <div className="inline-flex items-center border border-border rounded-md bg-surface overflow-hidden shrink-0">
