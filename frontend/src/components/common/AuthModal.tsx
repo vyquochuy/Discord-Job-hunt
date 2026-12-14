@@ -52,8 +52,8 @@ export const AuthModal: React.FC = () => {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    if (regPassword.length < 6) {
-      setErrorMessage('Mật khẩu tối thiểu phải có 6 ký tự.');
+    if (regPassword.length < 10) {
+      setErrorMessage('Mật khẩu tối thiểu phải có 10 ký tự.');
       return;
     }
 
@@ -166,7 +166,7 @@ export const AuthModal: React.FC = () => {
                 />
                 <Input
                   type="password"
-                  label="Mật khẩu (Tối thiểu 6 ký tự)"
+                  label="Mật khẩu (Tối thiểu 10 ký tự)"
                   placeholder="••••••••"
                   required
                   autoComplete="new-password"

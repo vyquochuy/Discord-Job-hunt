@@ -1,10 +1,11 @@
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.database import get_db
+from app.core.limiter import limiter
 from app.core.security import get_authenticated_user_or_internal
 from app.models.user import User
 from app.schemas.match import (
@@ -160,7 +161,9 @@ async def get_job_match(
 
 
 @router.post("/calculate/{job_id}", response_model=JobMatchDetailResponse)
+@limiter.limit("20/minute")
 async def calculate_match(
+    request: Request,
     job_id: uuid.UUID,
     force_refresh: bool = Query(True, description="Bắt buộc tính toán lại, bỏ qua cache"),
     db: AsyncSession = Depends(get_db),
@@ -183,7 +186,9 @@ async def calculate_match(
     response_model=BatchCalculateResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
+@limiter.limit("2/minute")
 async def calculate_all_matches(
+    request: Request,
     candidate_id: Optional[uuid.UUID] = Query(
         None, description="Chỉ định candidate_id tường minh (chỉ dành cho admin)"
     ),

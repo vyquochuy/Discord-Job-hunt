@@ -7,13 +7,19 @@ from pydantic import BaseModel, EmailStr, Field
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6, description="Mật khẩu tối thiểu 6 ký tự")
+    password: str = Field(
+        ...,
+        min_length=10,
+        max_length=128,
+        description="Mật khẩu tối thiểu 10 ký tự, tối đa 128 ký tự",
+    )
     full_name: str = Field(..., min_length=1, max_length=255)
 
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    # Chặn payload khổng lồ đẩy chi phí Argon2id lên bất thường (DoS qua hashing).
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserResponse(BaseModel):
